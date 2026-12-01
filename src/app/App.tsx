@@ -1,18 +1,15 @@
 import { useCallback, useState } from "react";
-import { Bot } from "lucide-react";
 import { useGlobalCareNotes } from "./components/GlobalNotesScreen";
 import { getInitialTab, type Tab } from "./navigation";
 import { PwaStatus, usePwa } from "../features/pwa";
 import {
   useGarden,
   type CustomPlantSubmitData,
-  type PlantDisplay,
   type PlantLocation,
   type PreparedPhoto,
   type UserPlant,
 } from "../features/garden";
 import {
-  CATALOG,
   toExternalTaxon,
   type CatalogPlant,
 } from "../features/catalog";
@@ -25,35 +22,7 @@ import {
 import { useGardenAutoSync } from "../features/garden/hooks/useGardenAutoSync";
 import { AppOverlays } from "./AppOverlays";
 import { AppMainContent } from "./AppMainContent";
-function resolvePlantDisplay(up: UserPlant): PlantDisplay {
-  if (up.catalogId) {
-    const cp = CATALOG.find(c => c.id === up.catalogId);
-    if (cp) {
-      return {
-        name: cp.name,
-        latinName: cp.latinName,
-        emoji: cp.emoji,
-        needsMisting: cp.needsMisting,
-        tags: cp.tags,
-      };
-    }
-  }
-  return {
-    name: up.customName || "Моё растение",
-    latinName: up.customLatinName || "",
-    emoji: up.customEmoji || "🌿",
-    needsMisting: false,
-    tags: [],
-  };
-}
-function resolvePlantPresentation(plant: UserPlant) {
-  return {
-    display: resolvePlantDisplay(plant),
-    catalogPlant: plant.catalogId
-      ? CATALOG.find(item => item.id === plant.catalogId) ?? null
-      : null,
-  };
-}
+import { resolvePlantDisplay, resolvePlantPresentation } from "./plantPresentation";
 export default function App() {
   const garden = useGarden();
   const globalCareNotes = useGlobalCareNotes();
