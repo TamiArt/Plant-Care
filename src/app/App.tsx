@@ -6,10 +6,6 @@ import { getInitialTab, type Tab } from "./navigation";
 import { PwaStatus, usePwa } from "../features/pwa";
 import {
   PlantsScreen,
-  CustomPlantModal,
-  DeletePlantConfirm,
-  EditPlantModal,
-  UserPlantSheet,
   useGarden,
   type CustomPlantSubmitData,
   type PlantDisplay,
@@ -32,16 +28,10 @@ import {
   type AssistantContext,
 } from "../features/assistant";
 import {
-} from "../features/backup";
-import {
   useAuth,
 } from "../features/auth";
-import {
-  toggleChecklistLine,
-} from "../features/garden/noteUtils";
-import {
-  useGardenAutoSync,
-} from "../features/garden/hooks/useGardenAutoSync";
+import { useGardenAutoSync } from "../features/garden/hooks/useGardenAutoSync";
+import { AppOverlays } from "./AppOverlays";
 function resolvePlantDisplay(up: UserPlant): PlantDisplay {
   if (up.catalogId) {
     const cp = CATALOG.find(c => c.id === up.catalogId);
