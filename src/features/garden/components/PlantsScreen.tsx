@@ -1,12 +1,9 @@
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { BookOpen, Check, LogIn, Search, SlidersHorizontal } from "lucide-react";
+import { BookOpen, LogIn, Search } from "lucide-react";
 
 import type { PlantImageSource } from "../../../shared/components/PlantImage";
-import {
-  filterAndSortPlants,
-  type PlantSortMode,
-} from "../model/plantList";
+import { filterAndSortPlants } from "../model/plantList";
 import { getWateringStatus } from "../model/watering";
 import type {
   PlantDisplay,
@@ -47,10 +44,6 @@ export function PlantsScreen({
 }: PlantsScreenProps) {
   const isHome = location === "home";
   const [query, setQuery] = useState("");
-  const [sortMode, setSortMode] =
-    useState<PlantSortMode>("watering");
-  const [sortOpen, setSortOpen] =
-    useState(false);
 
   const locationItems = useMemo(
     () =>
@@ -94,7 +87,6 @@ export function PlantsScreen({
           display: item.display,
         })),
         query,
-        sortMode,
       ).map(item => ({
         plant: item.plant,
         display: item.display,
@@ -107,7 +99,6 @@ export function PlantsScreen({
     [
       locationItems,
       query,
-      sortMode,
     ],
   );
 
@@ -180,62 +171,6 @@ export function PlantsScreen({
                 />
               </label>
 
-              <div className="relative shrink-0">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSortOpen(open => !open)
-                  }
-                  aria-haspopup="menu"
-                  aria-expanded={sortOpen}
-                  aria-label="Фильтр и сортировка"
-                  title="Фильтр и сортировка"
-                  className={`flex h-11 w-11 items-center justify-center rounded-2xl border bg-card transition-colors ${
-                    sortOpen
-                      ? "border-primary/50 text-primary"
-                      : "border-border text-foreground"
-                  }`}
-                >
-                  <SlidersHorizontal size={18} />
-                </button>
-
-                {sortOpen && (
-                  <>
-                    <button
-                      type="button"
-                      aria-label="Закрыть меню сортировки"
-                      onClick={() => setSortOpen(false)}
-                      className="fixed inset-0 z-40 cursor-default"
-                    />
-                    <div
-                      role="menu"
-                      className="absolute right-0 top-12 z-50 w-56 overflow-hidden rounded-2xl border border-border bg-card p-1.5 shadow-xl"
-                    >
-                      <p className="px-3 pb-1.5 pt-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                        Сортировка
-                      </p>
-                      <SortOption
-                        active={sortMode === "watering"}
-                        label="По поливу"
-                        hint="Сначала те, кому нужнее вода"
-                        onClick={() => {
-                          setSortMode("watering");
-                          setSortOpen(false);
-                        }}
-                      />
-                      <SortOption
-                        active={sortMode === "name"}
-                        label="По имени А–Я"
-                        hint="По русскому названию"
-                        onClick={() => {
-                          setSortMode("name");
-                          setSortOpen(false);
-                        }}
-                      />
-                    </div>
-                  </>
-                )}
-              </div>
             </div>
           </div>
         )}
@@ -318,34 +253,6 @@ export function PlantsScreen({
         </div>
       </div>
     </section>
-  );
-}
-
-function SortOption({
-  active,
-  label,
-  hint,
-  onClick,
-}: {
-  active: boolean;
-  label: string;
-  hint: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="menuitemradio"
-      aria-checked={active}
-      onClick={onClick}
-      className="flex w-full items-start gap-2 rounded-xl px-3 py-2.5 text-left hover:bg-secondary"
-    >
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium text-foreground">{label}</span>
-        <span className="mt-0.5 block text-[11px] text-muted-foreground">{hint}</span>
-      </span>
-      {active && <Check size={16} className="mt-0.5 shrink-0 text-primary" />}
-    </button>
   );
 }
 
