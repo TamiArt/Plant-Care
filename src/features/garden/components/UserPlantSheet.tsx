@@ -5,7 +5,7 @@ import { PlantImage, type PlantImageSource } from "../../../shared/components/Pl
 import { formatSupplementalLight, isMistingEnabled } from "../model/carePreferences";
 import { isMistedToday } from "../model/misting";
 import { getPrimaryPlantPhotoId, getPlantPhotoIds } from "../model/photos";
-import { daysSince, getWateringStatus, type WateringStatus } from "../model/watering";
+import { daysSince, getWateringAnalytics, getWateringStatus, type WateringStatus } from "../model/watering";
 import { insertNotePrefix } from "../noteUtils";
 import type { PlantDisplay, PlantLocation, UserPlant } from "../types";
 import { NoteContent } from "./NoteContent";
@@ -15,6 +15,9 @@ type PlantTab = "care" | "notes" | "reminders";
 type Difficulty = "easy" | "medium" | "hard";
 
 function todayStr(): string { return new Date().toISOString().split("T")[0]; }
+function wateringHistorySafe(plant: UserPlant): string[] {
+  return Array.isArray(plant.wateringHistory) ? plant.wateringHistory : [];
+}
 function formatDate(dateStr: string): string { return new Date(dateStr).toLocaleDateString("ru-RU", { day: "numeric", month: "short" }); }
 function StatusBadge({ s }: { s: WateringStatus }) { const cls = { green: "bg-emerald-100 text-emerald-700", yellow: "bg-amber-100 text-amber-700", red: "bg-red-100 text-red-700", gray: "bg-secondary text-secondary-foreground" }[s.color]; return <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${cls}`}>{s.label}</span>; }
 function DifficultyBadge({ d }: { d: Difficulty }) { const map = { easy: { label: "Простой", cls: "bg-emerald-100 text-emerald-700" }, medium: { label: "Средний", cls: "bg-amber-100 text-amber-700" }, hard: { label: "Дива ⚠️", cls: "bg-red-100 text-red-700" } }; return <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${map[d].cls}`}>{map[d].label}</span>; }
@@ -43,6 +46,10 @@ export function UserPlantSheet({
   onMakePrimaryPhoto: (photoId: string) => void;
 }) {
   const status = getWateringStatus(up);
+  const wateringAnalytics = getWateringAnalytics(
+    wateringHistorySafe(up),
+    up.wateringInterval,
+  );
   const wateringHistory = Array.isArray(up.wateringHistory) ? up.wateringHistory : [];
   const mistingHistory = Array.isArray(up.mistingHistory) ? up.mistingHistory : [];
   const fertilizingHistory = Array.isArray(up.fertilizingHistory) ? up.fertilizingHistory : [];
@@ -155,6 +162,57 @@ export function UserPlantSheet({
                 <div className="grid grid-cols-2 gap-3">
                   <div className="bg-secondary rounded-2xl p-3"><p className="text-xs text-muted-foreground mb-1">Поливов</p><p className="text-2xl font-bold text-foreground">{wateringHistory.length}</p></div>
                   <div className="bg-secondary rounded-2xl p-3"><p className="text-xs text-muted-foreground mb-1">Добавлено</p><p className="text-sm font-semibold text-foreground">{formatDate(up.addedAt)}</p></div>
+                </div>
+
+                <div className="bg-card border border-border rounded-2xl p-4">
+                  <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest mb-3">Аналитика полива</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <p className="text-xs text-muted-foreground">Средний интервал</p>
+                      <p className="text-lg font-semibold text-foreground">
+                        {wateringAnalytics.averageInterval === null
+                          ? "Недостаточно данных"
+                          : `${wateringAnalytics.averageInterval.toFixed(1)} дн.`}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Типичный интервал</p>
+                      <p className="text-lg font-semibold text-foreground">
+                        {wateringAnalytics.medianInterval === null
+                          ? "—"
+                          : `${Math.round(wateringAnalytics.medianInterval)} дн.`}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Учтено {wateringAnalytics.validWateringCount} отметок полива
+                    {wateringAnalytics.intervalCount > 0
+                      ? ` и ${wateringAnalytics.intervalCount} интервалов`
+                      : ""}.
+                    {wateringAnalytics.trend === "more-frequent"
+                      ? " В последнее время поливы стали чаще."
+                      : wateringAnalytics.trend === "less-frequent"
+                        ? " В последнее время интервалы стали длиннее."
+                        : wateringAnalytics.trend === "stable"
+                          ? " Интервалы полива относительно стабильны."
+                          : " Для оценки динамики нужны дополнительные отметки."}
+                  </p>
+                  {wateringAnalytics.suggestionReason && (
+                    <div className="mt-3 rounded-xl bg-primary/5 p-3">
+                      <p className="text-xs font-medium text-foreground">Можно рассмотреть изменение графика</p>
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{wateringAnalytics.suggestionReason}</p>
+                      <button
+                        type="button"
+                        onClick={onEdit}
+                        className="mt-2 rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium text-foreground"
+                      >
+                        Проверить настройки полива
+                      </button>
+                      <p className="mt-2 text-[10px] text-muted-foreground">
+                        Интервал не меняется автоматически. Учитывайте сезон, освещение и влажность грунта.
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {up.supplementalLight && (
