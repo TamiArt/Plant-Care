@@ -125,3 +125,21 @@ test(
     );
   },
 );
+
+test("sorts a large collection without mutating the source array", () => {
+  const items = Array.from({ length: 1_000 }, (_, index) => {
+    const date = new Date(Date.UTC(2026, 0, 1 + index))
+      .toISOString()
+      .slice(0, 10);
+    return item(`plant-${index}`, `Растение ${index}`, `P${index}`, [date]);
+  });
+  items.push(item("never-watered", "Без полива", "Никогда", []));
+  const original = [...items];
+
+  const sorted = filterAndSortPlants(items, "");
+
+  assert.equal(sorted.length, 1_001);
+  assert.equal(sorted[0].plant.id, "never-watered");
+  assert.equal(sorted.at(-1)?.plant.id, "plant-999");
+  assert.deepEqual(items, original);
+});
