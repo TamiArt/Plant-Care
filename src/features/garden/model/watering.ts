@@ -12,6 +12,7 @@ export interface WateringStatus {
 export interface WateringAnalytics {
   validWateringCount: number;
   intervalCount: number;
+  intervals: number[];
   averageInterval: number | null;
   medianInterval: number | null;
   recentAverageInterval: number | null;
@@ -112,7 +113,7 @@ export function getWateringAnalytics(
         : "stable";
   }
 
-  const suggestedInterval = medianInterval === null
+  const suggestedInterval = intervals.length < 2 || medianInterval === null
     ? null
     : Math.max(1, Math.round(medianInterval));
   const suggestionReason = suggestedInterval !== null &&
@@ -123,6 +124,7 @@ export function getWateringAnalytics(
   return {
     validWateringCount: timestamps.length,
     intervalCount: intervals.length,
+    intervals,
     averageInterval,
     medianInterval,
     recentAverageInterval,
