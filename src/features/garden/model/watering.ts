@@ -53,6 +53,17 @@ export function getLastWateredDate(history: string[]): string | null {
   return latest?.value ?? null;
 }
 
+/** Valid watering records ordered newest-first for history display. */
+export function getWateringHistoryNewestFirst(history: string[]): string[] {
+  return history
+    .map(value => ({ value, timestamp: parseDate(value) }))
+    .filter((item): item is { value: string; timestamp: number } =>
+      item.timestamp !== null,
+    )
+    .sort((first, second) => second.timestamp - first.timestamp)
+    .map(item => item.value);
+}
+
 export function getWateringStatus(plant: UserPlant, now: number = Date.now()): WateringStatus {
   const lastWatering = getLastWateredDate(plant.wateringHistory);
   if (!lastWatering) {
