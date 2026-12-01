@@ -13,7 +13,7 @@ import type {
   AddPlantInput,
   GardenOperationResult,
   UpdatePlantPhotoOptions,
-} from "./useGarden";
+} from "./gardenTypes";
 
 type Execute = (operation: () => Promise<void>) => Promise<GardenOperationResult>;
 
