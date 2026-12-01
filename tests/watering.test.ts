@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { daysSince, getLastWateredDate, getWateringAnalytics, getWateringStatus, replaceLastWateringDate } from "../src/features/garden/model/watering.ts";
+import { daysSince, getLastWateredDate, getWateringAnalytics, getWateringHistoryNewestFirst, getWateringStatus, replaceLastWateringDate } from "../src/features/garden/model/watering.ts";
 import type { UserPlant } from "../src/features/garden/types.ts";
 
 const NOW = Date.parse("2026-08-10T00:00:00.000Z");
@@ -94,4 +94,16 @@ test("detects a recent change in watering frequency only with enough intervals",
     7,
   );
   assert.equal(analytics.trend, "less-frequent");
+});
+
+test("displays valid watering history newest-first regardless of imported order", () => {
+  assert.deepEqual(
+    getWateringHistoryNewestFirst([
+      "2026-08-01",
+      "bad-date",
+      "2026-08-09",
+      "2026-08-05",
+    ]),
+    ["2026-08-09", "2026-08-05", "2026-08-01"],
+  );
 });
