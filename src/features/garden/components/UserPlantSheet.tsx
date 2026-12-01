@@ -15,9 +15,6 @@ type PlantTab = "care" | "notes" | "reminders";
 type Difficulty = "easy" | "medium" | "hard";
 
 function todayStr(): string { return new Date().toISOString().split("T")[0]; }
-function wateringHistorySafe(plant: UserPlant): string[] {
-  return Array.isArray(plant.wateringHistory) ? plant.wateringHistory : [];
-}
 function formatDate(dateStr: string): string { return new Date(dateStr).toLocaleDateString("ru-RU", { day: "numeric", month: "short" }); }
 function StatusBadge({ s }: { s: WateringStatus }) { const cls = { green: "bg-emerald-100 text-emerald-700", yellow: "bg-amber-100 text-amber-700", red: "bg-red-100 text-red-700", gray: "bg-secondary text-secondary-foreground" }[s.color]; return <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${cls}`}>{s.label}</span>; }
 function DifficultyBadge({ d }: { d: Difficulty }) { const map = { easy: { label: "Простой", cls: "bg-emerald-100 text-emerald-700" }, medium: { label: "Средний", cls: "bg-amber-100 text-amber-700" }, hard: { label: "Дива ⚠️", cls: "bg-red-100 text-red-700" } }; return <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${map[d].cls}`}>{map[d].label}</span>; }
@@ -45,12 +42,12 @@ export function UserPlantSheet({
   onDeleteReminder: (reminderId: string) => void;
   onMakePrimaryPhoto: (photoId: string) => void;
 }) {
-  const status = getWateringStatus(up);
+  const wateringHistory = Array.isArray(up.wateringHistory) ? up.wateringHistory : [];
+  const status = getWateringStatus({ ...up, wateringHistory });
   const wateringAnalytics = getWateringAnalytics(
-    wateringHistorySafe(up),
+    wateringHistory,
     up.wateringInterval,
   );
-  const wateringHistory = Array.isArray(up.wateringHistory) ? up.wateringHistory : [];
   const mistingHistory = Array.isArray(up.mistingHistory) ? up.mistingHistory : [];
   const fertilizingHistory = Array.isArray(up.fertilizingHistory) ? up.fertilizingHistory : [];
   const notes = Array.isArray(up.notes) ? up.notes : [];
