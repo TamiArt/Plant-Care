@@ -112,8 +112,28 @@ export function filterAndSortPlants(
   query: string,
 ): PlantListItem[] {
   return items
-    .filter(item =>
-      matchesPlantSearch(item, query),
-    )
-    .sort(comparePlantsByWatering);
+    .filter(item => matchesPlantSearch(item, query))
+    .map((item, index) => ({
+      item,
+      index,
+      lastWateredAt: getLastWateredAt(item.plant.wateringHistory),
+    }))
+    .sort((first, second) => {
+      if (first.lastWateredAt === null && second.lastWateredAt !== null) {
+        return -1;
+      }
+      if (first.lastWateredAt !== null && second.lastWateredAt === null) {
+        return 1;
+      }
+      if (
+        first.lastWateredAt !== null &&
+        second.lastWateredAt !== null &&
+        first.lastWateredAt !== second.lastWateredAt
+      ) {
+        return first.lastWateredAt - second.lastWateredAt;
+      }
+
+      return comparePlantsByName(first.item, second.item) || first.index - second.index;
+    })
+    .map(entry => entry.item);
 }
