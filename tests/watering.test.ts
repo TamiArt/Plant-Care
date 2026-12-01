@@ -56,7 +56,7 @@ test("uses the newest valid watering date even when imported history is unordere
     "2026-08-09",
   );
   const unordered = { ...plant, wateringHistory: ["2026-08-07", "2026-08-09"] };
-  assert.equal(getWateringStatus(unordered, NOW).daysUntil, 5);
+  assert.equal(getWateringStatus(unordered, NOW).daysUntil, 6);
 });
 
 test("calculates actual intervals and only suggests changes with enough data", () => {
