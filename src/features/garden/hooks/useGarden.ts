@@ -4,14 +4,8 @@ import {
   useState,
 } from "react";
 
-import type {
-  PlantLocation,
-  UserPlant,
-} from "../types";
+import type { UserPlant } from "../types";
 
-import type {
-  PreparedPhoto,
-} from "../services/preparePhoto";
 
 import {
   clearLocalGarden,
@@ -30,6 +24,20 @@ import {
 } from "../repository/migrateSyncMetadata";
 import { useGardenNoteActions } from "./useGardenNoteActions";
 import { useGardenPlantActions } from "./useGardenPlantActions";
+import type {
+  AddPlantInput,
+  GardenOperationResult,
+  GardenSyncResult,
+  GardenSyncStatus,
+  UpdatePlantPhotoOptions,
+} from "./gardenTypes";
+export type {
+  AddPlantInput,
+  GardenOperationResult,
+  GardenSyncResult,
+  GardenSyncStatus,
+  UpdatePlantPhotoOptions,
+} from "./gardenTypes";
 
 import {
   syncGarden,
@@ -60,48 +68,6 @@ function createId(): string {
       .slice(2) +
     Date.now().toString(36)
   );
-}
-
-export interface GardenOperationResult {
-  ok: boolean;
-  error?: string;
-}
-
-export type GardenSyncStatus =
-  | "idle"
-  | "syncing"
-  | "synced"
-  | "offline"
-  | "error";
-
-export interface GardenSyncResult
-  extends GardenOperationResult {
-  syncedAt?: string;
-}
-
-export interface AddPlantInput {
-  catalogId: string | null;
-
-  nickname: string;
-
-  wateringInterval: number;
-
-  location?: PlantLocation;
-
-  photo?: PreparedPhoto | null;
-
-  extra?: Partial<UserPlant>;
-}
-
-export interface UpdatePlantPhotoOptions {
-  photo?:
-    | PreparedPhoto
-    | null;
-
-  removePhoto?: boolean;
-
-  gallery?: Array<{ photoId?: string; photo?: PreparedPhoto }>;
-  primaryPhotoIndex?: number | null;
 }
 
 function errorMessage(
