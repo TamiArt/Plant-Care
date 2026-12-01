@@ -102,7 +102,7 @@ export function getWateringAnalytics(
     : null;
 
   let trend: WateringAnalytics["trend"] = "insufficient-data";
-  if (intervals.length >= 3 && recentAverageInterval !== null) {
+  if (intervals.length >= 4 && recentAverageInterval !== null) {
     const previous = intervals.slice(0, -recentIntervals.length);
     const previousAverage = previous.reduce((sum, value) => sum + value, 0) / previous.length;
     const difference = recentAverageInterval - previousAverage;
