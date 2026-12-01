@@ -1,11 +1,9 @@
 import { useCallback, useState } from "react";
 import { Bot } from "lucide-react";
-import { BottomNav } from "./components/BottomNav";
-import { GlobalNotesScreen, useGlobalCareNotes } from "./components/GlobalNotesScreen";
+import { useGlobalCareNotes } from "./components/GlobalNotesScreen";
 import { getInitialTab, type Tab } from "./navigation";
 import { PwaStatus, usePwa } from "../features/pwa";
 import {
-  PlantsScreen,
   useGarden,
   type CustomPlantSubmitData,
   type PlantDisplay,
@@ -14,15 +12,11 @@ import {
   type UserPlant,
 } from "../features/garden";
 import {
-  AddScreen,
-  CatalogScreen,
   CATALOG,
   toExternalTaxon,
   type CatalogPlant,
 } from "../features/catalog";
 import {
-  ChecklistScreen,
-  getSeasonLabel,
 } from "../features/care";
 import {
   type AssistantContext,
@@ -32,6 +26,7 @@ import {
 } from "../features/auth";
 import { useGardenAutoSync } from "../features/garden/hooks/useGardenAutoSync";
 import { AppOverlays } from "./AppOverlays";
+import { AppMainContent } from "./AppMainContent";
 function resolvePlantDisplay(up: UserPlant): PlantDisplay {
   if (up.catalogId) {
     const cp = CATALOG.find(c => c.id === up.catalogId);
@@ -280,75 +275,20 @@ const {
           Синхронизация в фоне…
         </div>
       )}
-      <div className="flex-1 overflow-hidden">
-        {!garden.isLoading && tab === "home" && (
-          <PlantsScreen
-            location="home"
-            plants={garden.plants}
-            {...sharedScreenProps}
-          />
-        )}
-        {!garden.isLoading && tab === "garden" && (
-          <PlantsScreen
-            location="outdoor"
-            plants={garden.plants}
-            {...sharedScreenProps}
-          />
-        )}
-        {!garden.isLoading && tab === "catalog" && (
-          <CatalogScreen
-            onSelect={(cp) => {
-              setPendingPhoto(null);
-              setCatalogDetail(cp);
-            }}
-          />
-        )}
-        {!garden.isLoading && tab === "checklist" && (
-          <ChecklistScreen />
-        )}
-        {!garden.isLoading && tab === "notes" && (
-          <GlobalNotesScreen
-            notes={globalCareNotes.notes}
-            ready={globalCareNotes.ready}
-            error={globalCareNotes.error}
-            onAdd={globalCareNotes.addNote}
-            onUpdate={globalCareNotes.updateNote}
-            onDelete={globalCareNotes.deleteNote}
-          />
-        )}
-        {!garden.isLoading && tab === "add" && (
-          <AddScreen
-            onSelectCatalog={(cp, photo) => {
-              if (!requireAuthForAdd()) {
-                return;
-              }
-              setPendingPhoto(photo);
-              setCatalogDetail(cp);
-            }}
-            onAddCustom={(photo) => {
-              if (!requireAuthForAdd()) {
-                return;
-              }
-              setPendingPhoto(photo);
-              setCustomPlantOpen(true);
-            }}
-          />
-        )}
-      </div>
-      {!garden.isLoading && <BottomNav
-        active={tab}
-        onChange={(nextTab) => {
-          if (
-            nextTab === "add" &&
-            !requireAuthForAdd()
-          ) {
-            return;
-          }
-          setTab(nextTab);
-        }}
-        homeCount={homeCount}
-        gardenCount={gardenCount}
-      />}
+      <AppMainContent
+        tab={tab}
+        setTab={setTab}
+        garden={garden}
+        globalCareNotes={globalCareNotes}
+        resolvePresentation={resolvePlantPresentation}
+        handleWater={handleWater}
+        requireAuthForAdd={requireAuthForAdd}
+        setUserDetail={setUserDetail}
+        setDataSheetOpen={setDataSheetOpen}
+        setPendingPhoto={setPendingPhoto}
+        setCatalogDetail={setCatalogDetail}
+        setCustomPlantOpen={setCustomPlantOpen}
+      />
       {!garden.isLoading && !aiOpen && (
         <button
           onClick={() => {
