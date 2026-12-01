@@ -83,7 +83,7 @@ test(
 
     assert.deepEqual(
       result.map(value => value.plant.id),
-      ["a", "b"],
+      ["b", "a"],
     );
   },
 );
