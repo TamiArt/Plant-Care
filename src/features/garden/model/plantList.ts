@@ -1,3 +1,4 @@
+import { getLastWateredDate } from "./watering";
 import type {
   PlantDisplay,
   UserPlant,
@@ -22,28 +23,14 @@ function normalizeSearch(
     .toLocaleLowerCase("ru-RU");
 }
 
-/**
- * Returns the most recent valid watering date.
- * The history is normally chronological, but imported/merged records
- * are normalized defensively so an older last array item cannot win.
- */
+/** Returns the timestamp used by the shared watering model. */
 export function getLastWateredAt(
   history: string[],
 ): number | null {
-  let latest: number | null = null;
-
-  for (const value of history) {
-    const timestamp = Date.parse(value);
-
-    if (
-      Number.isFinite(timestamp) &&
-      (latest === null || timestamp > latest)
-    ) {
-      latest = timestamp;
-    }
-  }
-
-  return latest;
+  const date = getLastWateredDate(history);
+  if (!date) return null;
+  const timestamp = Date.parse(date);
+  return Number.isFinite(timestamp) ? timestamp : null;
 }
 
 export function matchesPlantSearch(
