@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { daysSince, getWateringStatus, replaceLastWateringDate } from "../src/features/garden/model/watering.ts";
+import { daysSince, getLastWateredDate, getWateringAnalytics, getWateringHistoryNewestFirst, getWateringStatus, replaceLastWateringDate } from "../src/features/garden/model/watering.ts";
 import type { UserPlant } from "../src/features/garden/types.ts";
 
 const NOW = Date.parse("2026-08-10T00:00:00.000Z");
@@ -47,5 +47,63 @@ test("removes only the latest watering record", () => {
   assert.deepEqual(
     replaceLastWateringDate(["2026-07-01", "2026-08-01"], null),
     ["2026-07-01"],
+  );
+});
+
+test("uses the newest valid watering date even when imported history is unordered", () => {
+  assert.equal(
+    getLastWateredDate(["2026-08-07", "invalid", "2026-08-09", "2026-08-01"]),
+    "2026-08-09",
+  );
+  const unordered = { ...plant, wateringHistory: ["2026-08-07", "2026-08-09"] };
+  assert.equal(getWateringStatus(unordered, NOW).daysUntil, 6);
+});
+
+test("calculates actual intervals and only suggests changes with enough data", () => {
+  const oneInterval = getWateringAnalytics(
+    ["2026-08-01", "2026-08-08"],
+    14,
+  );
+  assert.equal(oneInterval.averageInterval, 7);
+  assert.equal(oneInterval.suggestedInterval, null);
+  assert.equal(oneInterval.suggestionReason, null);
+
+  const enoughHistory = getWateringAnalytics(
+    ["2026-08-01", "2026-08-08", "2026-08-22"],
+    14,
+  );
+  assert.deepEqual(enoughHistory.intervals, [7, 14]);
+  assert.equal(enoughHistory.averageInterval, 10.5);
+  assert.equal(enoughHistory.suggestedInterval, 11);
+  assert.ok(enoughHistory.suggestionReason?.includes("около 11 дн."));
+});
+
+test("ignores invalid and duplicate watering dates in analytics", () => {
+  const analytics = getWateringAnalytics(
+    ["2026-08-01", "2026-08-01", "bad-date", "2026-08-08", "2026-08-15"],
+    7,
+  );
+  assert.equal(analytics.validWateringCount, 3);
+  assert.deepEqual(analytics.intervals, [7, 7]);
+  assert.equal(analytics.suggestedInterval, 7);
+});
+
+test("detects a recent change in watering frequency only with enough intervals", () => {
+  const analytics = getWateringAnalytics(
+    ["2026-08-01", "2026-08-08", "2026-08-15", "2026-08-29", "2026-09-12"],
+    7,
+  );
+  assert.equal(analytics.trend, "less-frequent");
+});
+
+test("displays valid watering history newest-first regardless of imported order", () => {
+  assert.deepEqual(
+    getWateringHistoryNewestFirst([
+      "2026-08-01",
+      "bad-date",
+      "2026-08-09",
+      "2026-08-05",
+    ]),
+    ["2026-08-09", "2026-08-05", "2026-08-01"],
   );
 });
