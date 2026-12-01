@@ -44,7 +44,7 @@
 - Добавлены regression- и unit-тесты, включая проверку форматирования JSX с пробелами/переносами.
 - Иконки действий в карточке получают доступные подписи; кнопки, не отправляющие форму, имеют type=button.
 - App.tsx сокращён примерно с 733 до 289 строк: экраны, модальные слои, launcher, PWA status и presentation helpers вынесены в отдельные модули.
-- useGarden.ts сокращён примерно с 1238 до 589 строк: CRUD вынесен в useGardenPlantActions, заметки и напоминания — в useGardenNoteActions.
+- useGarden.ts сокращён примерно с 1238 до 555 строк: CRUD вынесен в useGardenPlantActions, заметки и напоминания — в useGardenNoteActions.
 - Plant detail sheet имеет role=dialog, aria-modal, обработку Escape и keyboard focus trap; icon-only действия подписаны, кнопки имеют type=button.
 - Сортировка предвычисляет дату последнего полива один раз на растение перед сортировкой; добавлен тест на коллекцию из 1000 растений и отсутствие мутации исходного массива.
 
