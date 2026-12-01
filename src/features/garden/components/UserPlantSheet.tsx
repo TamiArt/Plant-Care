@@ -5,7 +5,7 @@ import { PlantImage, type PlantImageSource } from "../../../shared/components/Pl
 import { formatSupplementalLight, isMistingEnabled } from "../model/carePreferences";
 import { isMistedToday } from "../model/misting";
 import { getPrimaryPlantPhotoId, getPlantPhotoIds } from "../model/photos";
-import { daysSince, getWateringAnalytics, getWateringStatus, type WateringStatus } from "../model/watering";
+import { daysSince, getWateringAnalytics, getWateringHistoryNewestFirst, getWateringStatus, type WateringStatus } from "../model/watering";
 import { insertNotePrefix } from "../noteUtils";
 import type { PlantDisplay, PlantLocation, UserPlant } from "../types";
 import { NoteContent } from "./NoteContent";
@@ -270,7 +270,7 @@ export function UserPlantSheet({
 
                 {wateringHistory.length > 0 && (
                   <div><p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest mb-2">История полива</p><div className="flex flex-wrap gap-2">
-                    {[...wateringHistory].reverse().slice(0, 8).map((d, i) => <span key={`${d}-${i}`} className="text-xs bg-primary/10 text-primary px-2.5 py-1 rounded-full">💧 {formatDate(d)}</span>)}
+                    {getWateringHistoryNewestFirst(wateringHistory).slice(0, 8).map((d, i) => <span key={`${d}-${i}`} className="text-xs bg-primary/10 text-primary px-2.5 py-1 rounded-full">💧 {formatDate(d)}</span>)}
                   </div></div>
                 )}
 
