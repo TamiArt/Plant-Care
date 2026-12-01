@@ -41,9 +41,7 @@ export function AppMainContent({
   const sharedScreenProps = {
     seasonLabel: getSeasonLabel(new Date().getMonth() + 1),
     resolvePresentation,
-    onWater: (plant: UserPlant) => {
-      void handleWater(plant.id);
-    },
+    onWater: (plant: UserPlant) => handleWater(plant.id),
     onMist: (id: string) => {
       void garden.mistPlant(id);
     },
