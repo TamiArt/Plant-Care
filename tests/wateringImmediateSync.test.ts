@@ -21,7 +21,7 @@ test("watering triggers cloud sync only after the local watering save succeeds",
 
 test("watering from the plant list and detail sheet uses the same immediate-sync handler", () => {
   const source = readFileSync("src/app/AppOverlays.tsx", "utf8");
-  assert.match(readFileSync("src/app/App.tsx", "utf8"), /onWater:\s*\(plant: UserPlant\) =>\s*handleWater\(plant\.id\)/);
+  assert.match(readFileSync("src/app/AppMainContent.tsx", "utf8"), /onWater:\s*\(plant: UserPlant\) =>\s*handleWater\(plant\.id\)/);
   // Allow formatting whitespace/newlines between the callback and JSX closing brace.
   assert.match(source, /onWater=\{\(\) =>\s*handleWater\(liveDetail\.id\)\s*\}/);
 });
