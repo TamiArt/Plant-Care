@@ -2,13 +2,6 @@ import type {
   PlantDisplay,
   UserPlant,
 } from "../types";
-import {
-  getWateringStatus,
-} from "./watering";
-
-export type PlantSortMode =
-  | "watering"
-  | "name";
 
 export interface PlantListItem {
   plant: UserPlant;
@@ -27,6 +20,30 @@ function normalizeSearch(
   return value
     .trim()
     .toLocaleLowerCase("ru-RU");
+}
+
+/**
+ * Returns the most recent valid watering date.
+ * The history is normally chronological, but imported/merged records
+ * are normalized defensively so an older last array item cannot win.
+ */
+export function getLastWateredAt(
+  history: string[],
+): number | null {
+  let latest: number | null = null;
+
+  for (const value of history) {
+    const timestamp = Date.parse(value);
+
+    if (
+      Number.isFinite(timestamp) &&
+      (latest === null || timestamp > latest)
+    ) {
+      latest = timestamp;
+    }
+  }
+
+  return latest;
 }
 
 export function matchesPlantSearch(
@@ -70,45 +87,46 @@ export function comparePlantsByName(
   );
 }
 
+/**
+ * Automatic watering priority:
+ * never-watered plants first, then oldest watering date to newest.
+ * Name is only a deterministic tie-breaker.
+ */
 export function comparePlantsByWatering(
   first: PlantListItem,
   second: PlantListItem,
 ): number {
-  const firstStatus =
-    getWateringStatus(first.plant);
-  const secondStatus =
-    getWateringStatus(second.plant);
+  const firstWateredAt =
+    getLastWateredAt(first.plant.wateringHistory);
+  const secondWateredAt =
+    getLastWateredAt(second.plant.wateringHistory);
 
-  const byUrgency =
-    secondStatus.urgency -
-    firstStatus.urgency;
-
-  if (byUrgency !== 0) {
-    return byUrgency;
+  if (firstWateredAt === null && secondWateredAt !== null) {
+    return -1;
   }
 
-  return comparePlantsByName(
-    first,
-    second,
-  );
+  if (firstWateredAt !== null && secondWateredAt === null) {
+    return 1;
+  }
+
+  if (
+    firstWateredAt !== null &&
+    secondWateredAt !== null &&
+    firstWateredAt !== secondWateredAt
+  ) {
+    return firstWateredAt - secondWateredAt;
+  }
+
+  return comparePlantsByName(first, second);
 }
 
 export function filterAndSortPlants(
   items: PlantListItem[],
   query: string,
-  sortMode: PlantSortMode,
 ): PlantListItem[] {
-  const filtered =
-    items.filter(item =>
-      matchesPlantSearch(
-        item,
-        query,
-      ),
-    );
-
-  return [...filtered].sort(
-    sortMode === "name"
-      ? comparePlantsByName
-      : comparePlantsByWatering,
-  );
+  return items
+    .filter(item =>
+      matchesPlantSearch(item, query),
+    )
+    .sort(comparePlantsByWatering);
 }
