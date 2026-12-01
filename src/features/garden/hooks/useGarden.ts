@@ -4,16 +4,8 @@ import {
   useState,
 } from "react";
 
-import type {
-  PlantLocation,
-  PlantNote,
-  PlantReminder,
-  UserPlant,
-} from "../types";
+import type { UserPlant } from "../types";
 
-import type {
-  PreparedPhoto,
-} from "../services/preparePhoto";
 
 import {
   clearLocalGarden,
@@ -21,10 +13,6 @@ import {
   getAllPlants,
   replaceAllPlantRecords,
   replacePlants as replacePlantsInDb,
-  savePlant,
-  savePlantPhotoGallery,
-  softDeletePlant,
-  type SavePlantPhotoInput,
 } from "../repository/gardenRepository";
 
 import {
@@ -34,8 +22,22 @@ import {
 import {
   migrateSyncMetadata,
 } from "../repository/migrateSyncMetadata";
-import { getPlantPhotoIds } from "../model/photos";
-import { buildPhotoGallery } from "../model/photoGallery";
+import { useGardenNoteActions } from "./useGardenNoteActions";
+import { useGardenPlantActions } from "./useGardenPlantActions";
+import type {
+  AddPlantInput,
+  GardenOperationResult,
+  GardenSyncResult,
+  GardenSyncStatus,
+  UpdatePlantPhotoOptions,
+} from "./gardenTypes";
+export type {
+  AddPlantInput,
+  GardenOperationResult,
+  GardenSyncResult,
+  GardenSyncStatus,
+  UpdatePlantPhotoOptions,
+} from "./gardenTypes";
 
 import {
   syncGarden,
@@ -66,48 +68,6 @@ function createId(): string {
       .slice(2) +
     Date.now().toString(36)
   );
-}
-
-export interface GardenOperationResult {
-  ok: boolean;
-  error?: string;
-}
-
-export type GardenSyncStatus =
-  | "idle"
-  | "syncing"
-  | "synced"
-  | "offline"
-  | "error";
-
-export interface GardenSyncResult
-  extends GardenOperationResult {
-  syncedAt?: string;
-}
-
-export interface AddPlantInput {
-  catalogId: string | null;
-
-  nickname: string;
-
-  wateringInterval: number;
-
-  location?: PlantLocation;
-
-  photo?: PreparedPhoto | null;
-
-  extra?: Partial<UserPlant>;
-}
-
-export interface UpdatePlantPhotoOptions {
-  photo?:
-    | PreparedPhoto
-    | null;
-
-  removePhoto?: boolean;
-
-  gallery?: Array<{ photoId?: string; photo?: PreparedPhoto }>;
-  primaryPhotoIndex?: number | null;
 }
 
 function errorMessage(
@@ -327,487 +287,20 @@ export function useGarden() {
       [],
     );
 
-  const addPlant =
-    useCallback(
-      async ({
-        catalogId,
-        nickname,
-        wateringInterval,
-        location = "home",
-        photo = null,
-        extra = {},
-      }: AddPlantInput): Promise<
-        GardenOperationResult
-      > => {
-        const plantId =
-          createId();
-
-        const photoId =
-          photo
-            ? createId()
-            : null;
-
-        const timestamp =
-          nowIso();
-
-        const plant:
-          UserPlant = {
-          ...extra,
-
-          id:
-            plantId,
-
-          catalogId,
-
-          nickname,
-
-          photoId,
-
-          photoIds: photoId ? [photoId] : [],
-
-          wateringInterval,
-
-          location,
-
-          wateringHistory:
-            extra
-              .wateringHistory ??
-            [],
-
-          mistingHistory:
-            extra
-              .mistingHistory ??
-            [],
-
-          fertilizingInterval:
-            extra
-              .fertilizingInterval ??
-            30,
-
-          fertilizingHistory:
-            extra
-              .fertilizingHistory ??
-            [],
-
-          notes:
-            extra.notes ??
-            [],
-
-          reminders:
-            extra.reminders ??
-            [],
-
-          addedAt:
-            extra.addedAt ??
-            todayStr(),
-
-          createdAt:
-            timestamp,
-
-          updatedAt:
-            timestamp,
-
-          deletedAt:
-            null,
-        };
-
-        return execute(
-          async () => {
-            const photoRecord:
-              | SavePlantPhotoInput
-              | null =
-              photo &&
-              photoId
-                ? {
-                    id:
-                      photoId,
-
-                    plantId,
-
-                    blob:
-                      photo.blob,
-
-                    mimeType:
-                      photo.mimeType,
-
-                    width:
-                      photo.width,
-
-                    height:
-                      photo.height,
-                  }
-                : null;
-
-            await savePlant(
-              plant,
-              photoRecord,
-            );
-
-            setPlants(
-              current => [
-                ...current,
-                plant,
-              ],
-            );
-          },
-        );
-      },
-      [execute],
-    );
-
-  const updatePlant =
-    useCallback(
-      async (
-        id: string,
-
-        changes:
-          Partial<UserPlant>,
-
-        photoOptions:
-          UpdatePlantPhotoOptions =
-            {},
-      ): Promise<
-        GardenOperationResult
-      > => {
-        const currentPlant =
-          plants.find(
-            plant =>
-              plant.id === id,
-          );
-
-        if (!currentPlant) {
-          return {
-            ok: false,
-            error:
-              "Растение не найдено.",
-          };
-        }
-
-        const {
-          photo = null,
-          removePhoto = false,
-          gallery,
-        } = photoOptions;
-
-        if (gallery) {
-          const galleryResult =
-            buildPhotoGallery(
-              getPlantPhotoIds(
-                currentPlant,
-              ),
-              currentPlant.photoId,
-              gallery,
-              photoOptions.primaryPhotoIndex ?? null,
-              createId,
-            );
-
-          const requestedPrimary =
-            typeof changes.photoId === "string" &&
-            galleryResult.photoIds.includes(
-              changes.photoId,
-            )
-              ? changes.photoId
-              : null;
-
-          const nextPlant: UserPlant = {
-            ...currentPlant,
-            ...changes,
-            photoIds:
-              galleryResult.photoIds,
-            photoId:
-              requestedPrimary ??
-              galleryResult.primaryPhotoId,
-            deletedPhotoIds: [
-              ...new Set([
-                ...(currentPlant.deletedPhotoIds ?? []),
-                ...galleryResult.removedPhotoIds,
-              ]),
-            ].filter(
-              photoId =>
-                galleryResult.photoIds.includes(photoId),
-            ),
-            updatedAt: nowIso(),
-            deletedAt: null,
-          };
-
-          return execute(async () => {
-            await savePlantPhotoGallery(
-              nextPlant,
-              galleryResult.newPhotos.map(item => ({
-                id: item.id,
-                plantId: currentPlant.id,
-                ...item.photo,
-              })),
-              galleryResult.removedPhotoIds,
-            );
-
-            setPlants(current =>
-              current.map(item =>
-                item.id === id
-                  ? nextPlant
-                  : item,
-              ),
-            );
-          });
-        }
-
-        const nextPhotoId =
-          photo
-            ? createId()
-            : removePhoto
-              ? null
-              : currentPlant.photoId;
-
-        const currentPhotoIds =
-          getPlantPhotoIds(
-            currentPlant,
-          );
-
-        const nextPhotoIds =
-          photo
-            ? [
-                ...currentPhotoIds.filter(
-                  id =>
-                    id !==
-                    currentPlant.photoId,
-                ),
-                nextPhotoId!,
-              ]
-            : removePhoto
-              ? currentPhotoIds.filter(
-                  id =>
-                    id !==
-                    currentPlant.photoId,
-                )
-              : currentPhotoIds;
-
-        const nextPlant:
-          UserPlant = {
-          ...currentPlant,
-
-          ...changes,
-
-          id:
-            currentPlant.id,
-
-          photoId:
-            nextPhotoId,
-
-          photoIds:
-            nextPhotoIds,
-
-          deletedPhotoIds: [
-            ...new Set([
-              ...(currentPlant.deletedPhotoIds ?? []),
-              ...(photo || removePhoto
-                ? [currentPlant.photoId]
-                : []),
-            ]),
-          ].filter(
-            (photoId): photoId is string =>
-              typeof photoId === "string" &&
-              !nextPhotoIds.includes(photoId),
-          ),
-
-          createdAt:
-            currentPlant
-              .createdAt,
-
-          updatedAt:
-            nowIso(),
-
-          deletedAt:
-            null,
-        };
-
-        return execute(
-          async () => {
-            const photoRecord:
-              | SavePlantPhotoInput
-              | null =
-              photo &&
-              nextPhotoId
-                ? {
-                    id:
-                      nextPhotoId,
-
-                    plantId:
-                      id,
-
-                    blob:
-                      photo.blob,
-
-                    mimeType:
-                      photo.mimeType,
-
-                    width:
-                      photo.width,
-
-                    height:
-                      photo.height,
-                  }
-                : null;
-
-            await savePlant(
-              nextPlant,
-              photoRecord,
-              photo ||
-                removePhoto
-                ? currentPlant
-                    .photoId
-                : null,
-            );
-
-            setPlants(
-              current =>
-                current.map(
-                  plant =>
-                    plant.id ===
-                    id
-                      ? nextPlant
-                      : plant,
-                ),
-            );
-          },
-        );
-      },
-      [
-        execute,
-        plants,
-      ],
-    );
-
-  const removePlant =
-    useCallback(
-      async (
-        id: string,
-      ): Promise<
-        GardenOperationResult
-      > => {
-        const plant =
-          plants.find(
-            item =>
-              item.id === id,
-          );
-
-        if (!plant) {
-          return {
-            ok: false,
-            error:
-              "Растение не найдено.",
-          };
-        }
-
-        const timestamp =
-          nowIso();
-
-        const tombstone:
-          UserPlant = {
-          ...plant,
-
-          updatedAt:
-            timestamp,
-
-          deletedAt:
-            timestamp,
-        };
-
-        return execute(
-          async () => {
-            await softDeletePlant(
-              tombstone,
-            );
-
-            setPlants(
-              current =>
-                current.filter(
-                  item =>
-                    item.id !== id,
-                ),
-            );
-          },
-        );
-      },
-      [
-        execute,
-        plants,
-      ],
-    );
-
-  const mutatePlant =
-    useCallback(
-      async (
-        id: string,
-
-        mutate:
-          (
-            plant:
-              UserPlant,
-          ) => UserPlant,
-      ): Promise<
-        GardenOperationResult
-      > => {
-        const currentPlant =
-          plants.find(
-            plant =>
-              plant.id === id,
-          );
-
-        if (!currentPlant) {
-          return {
-            ok: false,
-            error:
-              "Растение не найдено.",
-          };
-        }
-
-        const mutated =
-          mutate(
-            currentPlant,
-          );
-
-        const nextPlant:
-          UserPlant = {
-          ...mutated,
-
-          id:
-            currentPlant.id,
-
-          createdAt:
-            currentPlant
-              .createdAt,
-
-          updatedAt:
-            nowIso(),
-
-          deletedAt:
-            null,
-        };
-
-        return execute(
-          async () => {
-            await savePlant(
-              nextPlant,
-            );
-
-            setPlants(
-              current =>
-                current.map(
-                  plant =>
-                    plant.id ===
-                    id
-                      ? nextPlant
-                      : plant,
-                ),
-            );
-          },
-        );
-      },
-      [
-        execute,
-        plants,
-      ],
-    );
+  const plantActions = useGardenPlantActions({
+    plants,
+    setPlants,
+    execute,
+    createId,
+    nowIso,
+    todayStr,
+  });
+
+  const noteActions = useGardenNoteActions({
+    mutatePlant: plantActions.mutatePlant,
+    createId,
+    todayStr,
+  });
 
   const addHistoryEntry =
     useCallback(
@@ -819,7 +312,7 @@ export function useGarden() {
           | "mistingHistory"
           | "fertilizingHistory",
       ) =>
-        mutatePlant(
+        plantActions.mutatePlant(
           id,
           plant => {
             const today = todayStr();
@@ -836,174 +329,6 @@ export function useGarden() {
               ],
             };
           },
-        ),
-      [mutatePlant],
-    );
-
-  const addNote =
-    useCallback(
-      (
-        id: string,
-        content: string,
-        eventDate: string = todayStr(),
-      ) => {
-        const note:
-          PlantNote = {
-          id:
-            createId(),
-
-          createdAt:
-            /^\d{4}-\d{2}-\d{2}$/.test(eventDate) ? eventDate : todayStr(),
-
-          content,
-        };
-
-        return mutatePlant(
-          id,
-          plant => ({
-            ...plant,
-
-            notes: [
-              ...plant.notes,
-              note,
-            ],
-          }),
-        );
-      },
-      [mutatePlant],
-    );
-
-  const updateNote =
-    useCallback(
-      (
-        plantId: string,
-        noteId: string,
-        content: string,
-      ) =>
-        mutatePlant(
-          plantId,
-          plant => ({
-            ...plant,
-
-            notes:
-              plant.notes.map(
-                note =>
-                  note.id ===
-                  noteId
-                    ? {
-                        ...note,
-                        content,
-                      }
-                    : note,
-              ),
-          }),
-        ),
-      [mutatePlant],
-    );
-
-  const deleteNote =
-    useCallback(
-      (
-        plantId: string,
-        noteId: string,
-      ) =>
-        mutatePlant(
-          plantId,
-          plant => ({
-            ...plant,
-
-            notes:
-              plant.notes.filter(
-                note =>
-                  note.id !==
-                  noteId,
-              ),
-          }),
-        ),
-      [mutatePlant],
-    );
-
-  const addReminder =
-    useCallback(
-      (
-        plantId: string,
-        title: string,
-        date: string,
-      ) => {
-        const reminder:
-          PlantReminder = {
-          id:
-            createId(),
-
-          title,
-          date,
-
-          done: false,
-        };
-
-        return mutatePlant(
-          plantId,
-          plant => ({
-            ...plant,
-
-            reminders: [
-              ...plant.reminders,
-              reminder,
-            ],
-          }),
-        );
-      },
-      [mutatePlant],
-    );
-
-  const toggleReminder =
-    useCallback(
-      (
-        plantId: string,
-        reminderId: string,
-      ) =>
-        mutatePlant(
-          plantId,
-          plant => ({
-            ...plant,
-
-            reminders:
-              plant.reminders.map(
-                reminder =>
-                  reminder.id ===
-                  reminderId
-                    ? {
-                        ...reminder,
-
-                        done:
-                          !reminder
-                            .done,
-                      }
-                    : reminder,
-              ),
-          }),
-        ),
-      [mutatePlant],
-    );
-
-  const deleteReminder =
-    useCallback(
-      (
-        plantId: string,
-        reminderId: string,
-      ) =>
-        mutatePlant(
-          plantId,
-          plant => ({
-            ...plant,
-
-            reminders:
-              plant.reminders.filter(
-                reminder =>
-                  reminder.id !==
-                  reminderId,
-              ),
-          }),
         ),
       [mutatePlant],
     );
@@ -1179,6 +504,8 @@ export function useGarden() {
   return {
     plants,
 
+    ...noteActions,
+
     isLoading,
 
     storageError,
@@ -1193,11 +520,7 @@ export function useGarden() {
 
     syncWithCloud,
 
-    addPlant,
-
-    removePlant,
-
-    updatePlant,
+    ...plantActions,
 
     replacePlants,
 
@@ -1222,16 +545,10 @@ export function useGarden() {
           "fertilizingHistory",
         ),
 
-    addNote,
 
-    updateNote,
 
-    deleteNote,
 
-    addReminder,
 
-    toggleReminder,
 
-    deleteReminder,
   };
 }

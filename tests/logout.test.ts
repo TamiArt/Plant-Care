@@ -19,7 +19,7 @@ test("logout clears every local garden store without deleting cloud data", () =>
 });
 
 test("application signs out before clearing local garden state", () => {
-  const source = readFileSync("src/app/App.tsx", "utf8");
+  const source = readFileSync("src/app/AppOverlays.tsx", "utf8");
   const logoutHandler = source.slice(
     source.indexOf("onLogout={async () =>"),
     source.indexOf("onImport={"),

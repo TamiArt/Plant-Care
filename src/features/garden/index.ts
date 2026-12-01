@@ -46,11 +46,15 @@ export type {
 export {
   daysSince,
   getWateringStatus,
+  getWateringAnalytics,
+  getLastWateredDate,
+  getWateringHistoryNewestFirst,
   replaceLastWateringDate,
 } from "./model/watering";
 
 export type {
   WateringStatus,
+  WateringAnalytics,
 } from "./model/watering";
 
 export type {
