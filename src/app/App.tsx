@@ -21,6 +21,7 @@ import {
 } from "../features/auth";
 import { useGardenAutoSync } from "../features/garden/hooks/useGardenAutoSync";
 import { AppOverlays } from "./AppOverlays";
+import { AssistantLauncher } from "./components/AssistantLauncher";
 import { AppMainContent } from "./AppMainContent";
 import { resolvePlantDisplay, resolvePlantPresentation } from "./plantPresentation";
 export default function App() {
@@ -256,36 +257,13 @@ const {
         setCatalogDetail={setCatalogDetail}
         setCustomPlantOpen={setCustomPlantOpen}
       />
-      {!garden.isLoading && !aiOpen && (
-        <button
-          onClick={() => {
-            if (liveDetail) {
-              const display =
-                resolvePlantDisplay(liveDetail);
-              setAiContext({
-                name: display.name,
-                latinName: display.latinName,
-                wateringInterval:
-                  liveDetail.wateringInterval,
-                description:
-                  liveDetail.customDescription,
-              });
-            } else {
-              setAiContext(undefined);
-            }
-            setAiOpen(true);
-          }}
-          aria-label="Открыть ИИ Садовода"
-          title="ИИ Садовод"
-          className="absolute bottom-20 right-4 z-[60] flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xl ring-4 ring-background/80 transition-transform active:scale-95"
-          style={{
-            bottom:
-              "calc(5rem + env(safe-area-inset-bottom))",
-          }}
-        >
-          <Bot size={21} />
-        </button>
-      )}
+      <AssistantLauncher
+        isLoading={garden.isLoading}
+        isOpen={aiOpen}
+        plant={liveDetail}
+        setIsOpen={setAiOpen}
+        setContext={setAiContext}
+      />
       <AppOverlays
         tab={tab}
         setTab={setTab}
