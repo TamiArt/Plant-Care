@@ -17,8 +17,6 @@ import {
   type CatalogPlant,
 } from "../features/catalog";
 import {
-} from "../features/care";
-import {
   type AssistantContext,
 } from "../features/assistant";
 import {
