@@ -1,7 +1,6 @@
 import { useCallback, useState } from "react";
 import { useGlobalCareNotes } from "./components/GlobalNotesScreen";
 import { getInitialTab, type Tab } from "./navigation";
-import { PwaStatus, usePwa } from "../features/pwa";
 import {
   useGarden,
   type CustomPlantSubmitData,
@@ -23,6 +22,7 @@ import { useGardenAutoSync } from "../features/garden/hooks/useGardenAutoSync";
 import { AppOverlays } from "./AppOverlays";
 import { AssistantLauncher } from "./components/AssistantLauncher";
 import { AppMainContent } from "./AppMainContent";
+import { AppPwaStatus } from "./AppPwaStatus";
 import { resolvePlantDisplay, resolvePlantPresentation } from "./plantPresentation";
 export default function App() {
   const garden = useGarden();
@@ -42,15 +42,6 @@ export default function App() {
     syncWithCloud:
       garden.syncWithCloud,
   });
-const {
-  canInstall,
-  install,
-  closeInstall,
-  isOnline,
-  offlineReady,
-  updateAvailable,
-  applyUpdate
-} = usePwa();
   const [tab, setTab] = useState<Tab>(() =>
     getInitialTab(window.location.search)
   );
@@ -228,16 +219,7 @@ const {
   };
     return (
     <div className="app-shell relative flex h-full w-full flex-col overflow-hidden bg-background">
-<PwaStatus
-  canInstall={canInstall}
-  isOnline={isOnline}
-  offlineReady={offlineReady}
-  updateAvailable={updateAvailable}
-  storageError={garden.storageError}
-  onInstall={install}
-  onUpdate={applyUpdate}
-  closeInstall={closeInstall}
-/>
+<AppPwaStatus storageError={garden.storageError} />
       {!initialSyncReady && !garden.isLoading && auth.isAuthenticated && (
         <div role="status" className="pointer-events-none absolute left-1/2 top-3 z-[100] -translate-x-1/2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-sm">
           Синхронизация в фоне…
