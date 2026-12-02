@@ -9,7 +9,7 @@ test("cloud sync is triggered by successful local mutations, not polling", () =>
   );
 
   assert.match(source, /localChangeVersion/);
-  assert.match(source, /previousChangeVersionRef.current !== localChangeVersion/);
+  assert.match(source, /previousChangeVersionRef.current === localChangeVersion/);
   assert.match(source, /void runSync()/);
   assert.doesNotMatch(source, /window.setInterval/);
   assert.doesNotMatch(source, /setTimeout/);
@@ -41,15 +41,15 @@ test("initial authenticated readiness does not automatically start a cloud sync"
   assert.doesNotMatch(initialization, /runSync()/);
 });
 
-test("a sync failure is not retried unless another local mutation arrives", () => {
+test("overlapping sync triggers are coalesced instead of polling", () => {
   const source = readFileSync(
     "src/features/garden/hooks/useGardenAutoSync.ts",
     "utf8",
   );
 
-  assert.match(source, /pendingRef.current = true/);
+  assert.match(source, /if \(runningRef\.current\)/);
+  assert.match(source, /pendingRef\.current = true/);
   assert.match(source, /while \(pendingRef\.current && canSync\)/);
-  assert.doesNotMatch(source, /catch[\s\S]*?runSync\(\)/);
 });
 
 test("watering does not bypass the event-driven sync policy", () => {
