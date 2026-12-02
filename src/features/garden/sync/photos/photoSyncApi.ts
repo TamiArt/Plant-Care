@@ -14,6 +14,67 @@ import type {
 const API_BASE_URL =
   "/api";
 
+export type PhotoMembershipDiagnosticStatus =
+  | "missing_plant"
+  | "deleted_plant"
+  | "deleted_photo_reference"
+  | "missing_plant_reference"
+  | "missing_photo_row"
+  | "wrong_plant"
+  | "deleted_photo_row"
+  | "missing_photo_blob"
+  | "duplicate_reference";
+
+export interface PhotoMembershipDiagnostic {
+  plantId: string;
+  photoId: string;
+  status: PhotoMembershipDiagnosticStatus;
+}
+
+export async function getPhotoMembershipDiagnostics(
+  references: Array<{ plantId: string; photoId: string }>,
+): Promise<PhotoMembershipDiagnostic[]> {
+  const params = new URLSearchParams();
+  for (const reference of references.slice(0, 50)) {
+    params.append("ref", `${reference.plantId}:${reference.photoId}`);
+  }
+
+  const response = await fetch(
+    `${API_BASE_URL}/sync/photo-diagnostics?${params.toString()}`,
+    {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+
+  const data: unknown = await response.json();
+  if (
+    typeof data !== "object" ||
+    data === null ||
+    !("requestedIssues" in data) ||
+    !Array.isArray(data.requestedIssues)
+  ) {
+    throw new Error("Сервер вернул некорректный результат диагностики фотографий.");
+  }
+
+  return data.requestedIssues.filter((item): item is PhotoMembershipDiagnostic =>
+    typeof item === "object" &&
+    item !== null &&
+    "plantId" in item &&
+    typeof item.plantId === "string" &&
+    "photoId" in item &&
+    typeof item.photoId === "string" &&
+    "status" in item &&
+    typeof item.status === "string"
+  );
+}
+
 export interface RemotePhoto {
   blob: Blob;
 
