@@ -60,6 +60,8 @@ test("local garden ownership is verified before syncing to an account", () => {
 
   assert.match(source, /ACCOUNT_OWNER_META_KEY/);
   assert.match(source, /owner !== userId/);
+  assert.match(source, /verifiedAccountOwnerUserRef.current === userId/);
+  assert.doesNotMatch(source, /localChangeVersion,\n    userId,\n  \]\);/);
   assert.match(source, /setMetaValue\(ACCOUNT_OWNER_META_KEY, userId\)/);
   assert.match(source, /setAccountMismatch\(true\)/);
   assert.match(source, /!accountMismatch/);

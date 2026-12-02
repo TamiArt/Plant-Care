@@ -55,6 +55,7 @@ export function useGardenAutoSync({
   const pendingRef = useRef(false);
   const needsPushRef = useRef(false);
   const initializedUserRef = useRef<string | null>(null);
+  const verifiedAccountOwnerUserRef = useRef<string | null>(null);
   const initialSyncStartedForUserRef = useRef<string | null>(null);
   const lastRefreshAttemptAtRef = useRef(0);
   const [readyUserId, setReadyUserId] = useState<string | null>(null);
@@ -158,6 +159,7 @@ export function useGardenAutoSync({
 
     if (!userId) {
       initializedUserRef.current = null;
+      verifiedAccountOwnerUserRef.current = null;
       initialSyncStartedForUserRef.current = null;
       needsPushRef.current = false;
       setAccountMismatch(false);
@@ -170,8 +172,10 @@ export function useGardenAutoSync({
     }
 
     if (initializedUserRef.current === userId) {
-      setReadyUserId(userId);
-      setInitialSyncReady(true);
+      if (verifiedAccountOwnerUserRef.current === userId) {
+        setReadyUserId(userId);
+        setInitialSyncReady(true);
+      }
       return;
     }
 
@@ -180,6 +184,7 @@ export function useGardenAutoSync({
     setAccountMismatch(false);
     needsPushRef.current = false;
     initializedUserRef.current = userId;
+    verifiedAccountOwnerUserRef.current = null;
     initialSyncStartedForUserRef.current = null;
     previousChangeVersionRef.current = localChangeVersion;
     let active = true;
@@ -207,6 +212,10 @@ export function useGardenAutoSync({
           setReadyUserId(null);
         }
         return;
+      }
+
+      if (active) {
+        verifiedAccountOwnerUserRef.current = userId;
       }
 
       try {
@@ -237,7 +246,6 @@ export function useGardenAutoSync({
   }, [
     authLoading,
     gardenLoading,
-    localChangeVersion,
     userId,
   ]);
 
