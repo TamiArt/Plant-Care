@@ -32,11 +32,11 @@ test("initial authenticated readiness starts exactly one cloud reconciliation pe
     "utf8",
   );
 
-  assert.match(source, /setReadyUserId\\(userId\\)/);
-  assert.match(source, /initialSyncStartedForUserRef\\.current === userId/);
-  assert.match(source, /initialSyncStartedForUserRef\\.current = userId/);
-  assert.match(source, /readyUserId !== userId/);
-  assert.match(source, /void runSync\\(\\)/);
+  assert.ok(source.includes("setReadyUserId(userId)"));
+  assert.ok(source.includes("initialSyncStartedForUserRef.current === userId"));
+  assert.ok(source.includes("initialSyncStartedForUserRef.current = userId"));
+  assert.ok(source.includes("readyUserId !== userId"));
+  assert.ok(source.includes("void runSync()"));
 });
 test("overlapping sync triggers are coalesced instead of polling", () => {
   const source = readFileSync(
