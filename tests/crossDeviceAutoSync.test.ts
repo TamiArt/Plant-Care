@@ -32,13 +32,11 @@ test("initial authenticated readiness starts exactly one cloud reconciliation pe
     "utf8",
   );
 
-  const initialization = source.slice(
-    source.indexOf("initializedUserRef.current = userId;"),
-    source.indexOf("return () => {", source.indexOf("initializedUserRef.current = userId;")),
-  );
-
-  assert.match(initialization, /setInitialSyncReady\(true\)/);
-  assert.doesNotMatch(initialization, /runSync()/);
+  assert.match(source, /setReadyUserId\(userId\)/);
+  assert.match(source, /initialSyncStartedForUserRef\.current === userId/);
+  assert.match(source, /initialSyncStartedForUserRef\.current = userId/);
+  assert.match(source, /readyUserId !== userId/);
+  assert.match(source, /void runSync\(\)/);
 });
 
 test("overlapping sync triggers are coalesced instead of polling", () => {
