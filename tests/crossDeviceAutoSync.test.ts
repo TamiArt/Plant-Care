@@ -37,7 +37,7 @@ test("initial authenticated readiness does not automatically start a cloud sync"
     source.indexOf("return () => {", source.indexOf("initializedUserRef.current = userId;")),
   );
 
-  assert.match(initialization, /setInitialSyncReady(true)/);
+  assert.match(initialization, /setInitialSyncReady\(true\)/);
   assert.doesNotMatch(initialization, /runSync()/);
 });
 
