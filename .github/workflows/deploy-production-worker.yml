@@ -89,7 +89,7 @@ jobs:
             process.stdin.on("end", () => {
               let result;
               try { result = JSON.parse(body); } catch { console.error("Health endpoint returned invalid JSON"); process.exit(1); }
-              if (result.ok !== true || result.database !== true) {
+              if (result.ok !== true || result.database !== true || result.workerBuild !== "photo-sync-diagnostics-v1") {
                 console.error("Production Worker health check failed");
                 process.exit(1);
               }
