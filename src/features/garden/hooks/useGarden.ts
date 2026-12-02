@@ -200,6 +200,11 @@ export function useGarden() {
     string | null
   >(null);
 
+  const [
+    localChangeVersion,
+    setLocalChangeVersion,
+  ] = useState(0);
+
   useEffect(() => {
     let active = true;
 
@@ -256,11 +261,16 @@ export function useGarden() {
       async (
         operation:
           () => Promise<void>,
+        markAsLocalChange = true,
       ): Promise<
         GardenOperationResult
       > => {
         try {
           await operation();
+
+          if (markAsLocalChange) {
+            setLocalChangeVersion(version => version + 1);
+          }
 
           setStorageError(
             null,
@@ -387,6 +397,7 @@ export function useGarden() {
               await getAllPlants(),
             );
           },
+          false,
         ),
       [execute],
     );
@@ -521,6 +532,8 @@ export function useGarden() {
     syncStatus,
     syncError,
     lastSyncedAt,
+
+    localChangeVersion,
 
     reload,
 
