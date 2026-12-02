@@ -12,6 +12,7 @@ import {
   getAllPlantRecords,
   getAllPlants,
   replaceAllPlantRecords,
+  resolveSyncedPlantRecords,
   replacePlants as replacePlantsInDb,
 } from "../repository/gardenRepository";
 
@@ -460,8 +461,11 @@ export function useGarden() {
               result.plants,
             );
 
-          setPlants(
-            persistedPlants.filter(
+          setPlants(current =>
+            resolveSyncedPlantRecords(
+              current,
+              persistedPlants,
+            ).filter(
               plant =>
                 plant.deletedAt ===
                 null,
