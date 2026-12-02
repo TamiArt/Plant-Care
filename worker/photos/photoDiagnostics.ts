@@ -38,8 +38,6 @@ export interface PhotoSyncDiagnostics {
   checkedReferences: number;
   confirmedReferences: number;
   issues: PhotoReferenceIssue[];
-  requestedIssues: PhotoReferenceIssue[];
-  requestedConfirmedReferences: number;
 }
 
 function parseStringArray(value: string): string[] {
