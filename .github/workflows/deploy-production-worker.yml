@@ -1,0 +1,105 @@
+name: Deploy production Cloudflare Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production_deploy:
+        description: "I confirm deployment of the current main Worker to production"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plant-care-production-worker
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate application and Worker before production deploy
+    if: ${{ inputs.confirm_production_deploy }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests and production build
+        run: npm run check
+
+      - name: Validate production Worker configuration
+        run: npx wrangler deploy --dry-run --config worker/wrangler.toml
+
+  deploy:
+    name: Deploy production Worker
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Require Cloudflare credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN is not configured."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::CLOUDFLARE_ACCOUNT_ID is not configured."; exit 1; }
+
+      - name: Deploy production Worker
+        run: npx wrangler deploy --config worker/wrangler.toml
+
+      - name: Verify production Worker and D1 health
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error https://plantcare-api.plantcare-tami.workers.dev/health)"
+          printf '%s' "$response" | node -e '
+            let body = "";
+            process.stdin.setEncoding("utf8");
+            process.stdin.on("data", chunk => body += chunk);
+            process.stdin.on("end", () => {
+              let result;
+              try { result = JSON.parse(body); } catch { console.error("Health endpoint returned invalid JSON"); process.exit(1); }
+              if (result.ok !== true || result.database !== true) {
+                console.error("Production Worker health check failed");
+                process.exit(1);
+              }
+              console.log("Production Worker and D1 health check passed.");
+            });
+          '
+
+  skipped:
+    name: Deployment not confirmed
+    if: ${{ !inputs.confirm_production_deploy }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Production deployment was not confirmed; no changes were made."
