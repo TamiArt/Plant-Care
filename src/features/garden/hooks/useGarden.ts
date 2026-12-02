@@ -302,6 +302,9 @@ export function useGarden() {
     todayStr,
   });
 
+  // Keep the mutation callback in scope for history actions and track its identity.
+  const { mutatePlant } = plantActions;
+
   const addHistoryEntry =
     useCallback(
       (
