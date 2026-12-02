@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   hasAllCareHistory,
   hasAllPhotoTombstones,
+  hasAllPhotoReferences,
   mergeCareHistoryPlant,
 } from "../worker/syncMerge.ts";
 
@@ -659,5 +660,53 @@ test(
     );
     assert.deepEqual(new Set(converged.deletedPhotoIds), new Set(["photo-a", "photo-b"]));
     assert.deepEqual(converged.photoIds, ["photo-c"]);
+  },
+);
+
+
+test(
+  "detects gallery references lost by a concurrent guarded plant update",
+  () => {
+    const persisted = plant({
+      photoId: "photo-a",
+      photoIds: ["photo-a", "photo-b"],
+      deletedPhotoIds: [],
+    });
+    const candidate = plant({
+      photoId: "photo-a",
+      photoIds: ["photo-a", "photo-b", "photo-c"],
+      deletedPhotoIds: [],
+    });
+
+    assert.equal(hasAllPhotoReferences(persisted, candidate), false);
+    assert.equal(
+      hasAllPhotoReferences(
+        plant({
+          photoId: "photo-a",
+          photoIds: ["photo-a", "photo-b", "photo-c"],
+          deletedPhotoIds: [],
+        }),
+        candidate,
+      ),
+      true,
+    );
+  },
+);
+
+test(
+  "does not require tombstoned gallery entries to remain active",
+  () => {
+    const persisted = plant({
+      photoId: "photo-b",
+      photoIds: ["photo-b"],
+      deletedPhotoIds: ["photo-a"],
+    });
+    const candidate = plant({
+      photoId: "photo-b",
+      photoIds: ["photo-a", "photo-b"],
+      deletedPhotoIds: ["photo-a"],
+    });
+
+    assert.equal(hasAllPhotoReferences(persisted, candidate), true);
   },
 );
