@@ -14,6 +14,7 @@ import {
 import {
   syncPhotos,
 } from "./photos/syncPhotos";
+import { getPhotoMembershipDiagnostics } from "./photos/photoSyncApi";
 
 import {
   findDuplicatePhotoReferences,
@@ -107,11 +108,39 @@ export async function syncGarden(
   );
 
   if (unconfirmed.length > 0) {
+    let diagnosis = "";
+    try {
+      const issues = await getPhotoMembershipDiagnostics(unconfirmed);
+      const issueByPair = new Map(
+        issues.map(issue => [`${issue.plantId}:${issue.photoId}`, issue.status]),
+      );
+      const labels: Record<string, string> = {
+        missing_plant: "растения нет в облаке",
+        deleted_plant: "растение удалено на сервере",
+        deleted_photo_reference: "ID фотографии находится в tombstone",
+        missing_plant_reference: "в записи растения нет ссылки на фотографию",
+        missing_photo_row: "в облаке нет записи фотографии",
+        wrong_plant: "фотография закреплена за другим растением",
+        deleted_photo_row: "запись фотографии удалена",
+        missing_photo_blob: "метаданные есть, бинарный файл отсутствует или повреждён",
+        duplicate_reference: "ID фотографии повторно используется несколькими растениями",
+      };
+      const diagnosed = unconfirmed.map(item => {
+        const status = issueByPair.get(`${item.plantId}:${item.photoId}`);
+        return status
+          ? `${item.photoId}: ${labels[status] ?? status}`
+          : `${item.photoId}: серверная запись не подтвердила эту связь`;
+      });
+      diagnosis = ` Диагностика сервера: ${diagnosed.join("; ")}.`;
+    } catch (error) {
+      diagnosis = ` Дополнительная диагностика сервера недоступна: ${error instanceof Error ? error.message : "неизвестная ошибка"}.`;
+    }
+
     const details = unconfirmed
       .map(item => `${item.photoId} (растение ${item.plantId})`)
       .join(", ");
     throw new Error(
-      `Сервер не подтвердил привязку ${unconfirmed.length} фотографий к растениям: ${details}. Бинарная загрузка остановлена, чтобы избежать HTTP 409.`,
+      `Сервер не подтвердил привязку ${unconfirmed.length} фотографий к растениям: ${details}.${diagnosis} Бинарная загрузка остановлена, чтобы избежать HTTP 409.`,
     );
   }
 
