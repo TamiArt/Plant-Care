@@ -142,7 +142,7 @@ test("sorts a large collection without mutating the source array", () => {
   items.push(item("never-watered", "Без полива", "Никогда", []));
   const original = [...items];
 
-  const sorted = filterAndSortPlants(items, "");
+  const sorted = filterAndSortPlants(items, "", Date.parse("2030-01-01T00:00:00.000Z"));
 
   assert.equal(sorted.length, 1_001);
   assert.equal(sorted[0].plant.id, "plant-0");
