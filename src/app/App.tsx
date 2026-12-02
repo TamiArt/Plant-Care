@@ -32,6 +32,7 @@ export default function App() {
   const {
     syncNow,
     initialSyncReady,
+    accountMismatch,
   } = useGardenAutoSync({
     userId:
       auth.user?.id ??
@@ -44,6 +45,8 @@ export default function App() {
       garden.localChangeVersion,
     syncWithCloud:
       garden.syncWithCloud,
+    refreshFromCloud:
+      garden.refreshFromCloud,
   });
   const [tab, setTab] = useState<Tab>(() =>
     getInitialTab(window.location.search)
@@ -276,6 +279,7 @@ export default function App() {
         handleWater={handleWater}
         resolvePlantDisplay={resolvePlantDisplay}
         syncNow={syncNow}
+        accountMismatch={accountMismatch}
       />
     </div>
   );

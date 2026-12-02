@@ -131,9 +131,7 @@ export function SyncStatusCard({
           {status ===
             "synced" && (
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Растения
-              синхронизированы
-              между устройствами.
+              Растения синхронизированы между устройствами. Новые изменения с других устройств проверяются при возвращении в приложение и примерно раз в минуту, пока оно открыто.
               {lastSyncedAt
                 ? ` Последняя: ${formatSyncTime(
                     lastSyncedAt,
@@ -164,9 +162,7 @@ export function SyncStatusCard({
           {status ===
             "idle" && (
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Аккаунт подключён.
-              Данные растений готовы
-              к синхронизации.
+              Аккаунт подключён. Первичная синхронизация запускается автоматически; новые изменения проверяются при возвращении в приложение.
             </p>
           )}
 

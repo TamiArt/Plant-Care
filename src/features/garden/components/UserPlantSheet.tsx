@@ -149,7 +149,7 @@ export function UserPlantSheet({
         <div className="flex-1 overflow-y-auto">
           <div className="relative">
             <PlantImage catalogPlant={catalogPlant} photoId={getPrimaryPlantPhotoId(up)} emoji={display.emoji} className="w-full h-48" />
-            <button type="button" type="button" onClick={onClose} aria-label="Закрыть карточку" className="absolute top-3 right-3 w-9 h-9 rounded-full bg-background/80 backdrop-blur flex items-center justify-center"><X size={18} /></button>
+            <button type="button" onClick={onClose} aria-label="Закрыть карточку" className="absolute top-3 right-3 w-9 h-9 rounded-full bg-background/80 backdrop-blur flex items-center justify-center"><X size={18} /></button>
           </div>
 
           <PlantPhotoGallery
@@ -167,8 +167,8 @@ export function UserPlantSheet({
                 {display.latinName && <p className="text-sm text-muted-foreground italic">{display.latinName}</p>}
               </div>
               <div className="flex gap-2">
-                <button type="button" type="button" onClick={onEdit} aria-label="Редактировать растение" className="w-9 h-9 rounded-full bg-secondary flex items-center justify-center flex-shrink-0"><Pencil size={15} className="text-primary" /></button>
-                <button type="button" type="button" onClick={onRemove} aria-label="Удалить растение" className="w-9 h-9 rounded-full bg-red-50 flex items-center justify-center flex-shrink-0"><Trash2 size={15} className="text-red-400" /></button>
+                <button type="button" onClick={onEdit} aria-label="Редактировать растение" className="w-9 h-9 rounded-full bg-secondary flex items-center justify-center flex-shrink-0"><Pencil size={15} className="text-primary" /></button>
+                <button type="button" onClick={onRemove} aria-label="Удалить растение" className="w-9 h-9 rounded-full bg-red-50 flex items-center justify-center flex-shrink-0"><Trash2 size={15} className="text-red-400" /></button>
               </div>
             </div>
 
@@ -270,7 +270,6 @@ export function UserPlantSheet({
                       <p className="text-xs font-medium text-foreground">Можно рассмотреть изменение графика</p>
                       <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{wateringAnalytics.suggestionReason}</p>
                       <button type="button"
-                        type="button"
                         onClick={onEdit}
                         className="mt-2 rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium text-foreground"
                       >
@@ -342,8 +341,8 @@ export function UserPlantSheet({
                     <input type="date" value={noteDate} onChange={e => setNoteDate(e.target.value)} className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm text-foreground outline-none" />
                   </label>
                   <div className="mb-2 flex gap-2">
-                    <button type="button" type="button" onClick={() => addNotePrefix("- ")} className="flex items-center gap-1.5 rounded-lg bg-card px-2.5 py-1.5 text-[11px] font-medium text-foreground border border-border"><List size={13} /> Маркер</button>
-                    <button type="button" type="button" onClick={() => addNotePrefix("[ ] ")} className="flex items-center gap-1.5 rounded-lg bg-card px-2.5 py-1.5 text-[11px] font-medium text-foreground border border-border"><CheckSquare size={13} /> Чекбокс</button>
+                    <button type="button" onClick={() => addNotePrefix("- ")} className="flex items-center gap-1.5 rounded-lg bg-card px-2.5 py-1.5 text-[11px] font-medium text-foreground border border-border"><List size={13} /> Маркер</button>
+                    <button type="button" onClick={() => addNotePrefix("[ ] ")} className="flex items-center gap-1.5 rounded-lg bg-card px-2.5 py-1.5 text-[11px] font-medium text-foreground border border-border"><CheckSquare size={13} /> Чекбокс</button>
                   </div>
                   <textarea ref={noteInputRef} value={noteText} onChange={e => setNoteText(e.target.value)} placeholder={"Например:\nОбработала от паутинного клеща, средство ...\nВнесла удобрение ...\nПересадила в грунт ..."} rows={4}
                     className="w-full bg-card rounded-xl px-3 py-2.5 text-sm outline-none placeholder:text-muted-foreground resize-none border border-border" />
@@ -356,7 +355,7 @@ export function UserPlantSheet({
                 ) : (
                   [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(note => (
                     <div key={note.id} className="bg-card border border-border rounded-2xl p-3.5 relative group">
-                      <div className="flex items-start justify-between gap-2 mb-1"><p className="text-[10px] text-muted-foreground">{formatDate(note.createdAt)}</p><button type="button" type="button" aria-label="Удалить заметку" onClick={() => onDeleteNote(note.id)} className="opacity-50 hover:opacity-100 transition-opacity"><Trash2 size={12} className="text-red-400" /></button></div>
+                      <div className="flex items-start justify-between gap-2 mb-1"><p className="text-[10px] text-muted-foreground">{formatDate(note.createdAt)}</p><button type="button" aria-label="Удалить заметку" onClick={() => onDeleteNote(note.id)} className="opacity-50 hover:opacity-100 transition-opacity"><Trash2 size={12} className="text-red-400" /></button></div>
                       <NoteContent content={note.content} onToggleChecklist={lineIndex => onToggleNoteItem(note.id, lineIndex)} />
                     </div>
                   ))

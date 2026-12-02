@@ -20,7 +20,7 @@ export interface Env extends AuthEnv {
 }
 
 // Bump this marker when a production Worker change needs runtime verification.
-const WORKER_BUILD = "photo-sync-diagnostics-v1";
+const WORKER_BUILD = "cross-device-refresh-v2";
 
 function json(
   data: unknown,

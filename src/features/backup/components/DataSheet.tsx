@@ -59,6 +59,7 @@ export interface DataSheetProps {
   settings: PlantCareSettings;
   authUser: AuthUser | null;
   authLoading: boolean;
+  accountMismatch: boolean;
   syncStatus:
     GardenSyncStatus;
   syncError:
@@ -88,6 +89,7 @@ export function DataSheet({
   settings,
   authUser,
   authLoading,
+  accountMismatch,
 
   syncStatus,
   syncError,
@@ -325,6 +327,12 @@ export function DataSheet({
               <X size={16} />
             </button>
           </div>
+
+          {accountMismatch && (
+            <div role="alert" className="mb-3 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+              На этом устройстве обнаружены локальные данные, привязанные к другой учётной записи. Синхронизация остановлена, чтобы не отправить чужие данные в текущий аккаунт. Сначала экспортируйте резервную копию, затем выйдите и очистите локальную копию устройства или войдите в прежний аккаунт. Данные автоматически не удаляются.
+            </div>
+          )}
 
           {/* ACCOUNT */}
 

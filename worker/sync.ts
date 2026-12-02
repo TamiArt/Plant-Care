@@ -126,6 +126,10 @@ export async function handleGetPlants(
     plants,
     syncedAt:
       new Date().toISOString(),
+  }, {
+    headers: {
+      "Cache-Control": "private, no-store",
+    },
   });
 }
 

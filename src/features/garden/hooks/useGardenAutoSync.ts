@@ -22,7 +22,10 @@ export interface UseGardenAutoSyncOptions {
   gardenLoading: boolean;
   localChangeVersion: number;
   syncWithCloud: () => Promise<AutoSyncResult>;
+  refreshFromCloud: () => Promise<AutoSyncResult>;
 }
+
+const ACCOUNT_OWNER_META_KEY = "garden:accountOwnerUserId";
 
 function lastSyncMetaKey(userId: string): string {
   return `garden:lastSyncedAt:${userId}`;
@@ -31,7 +34,7 @@ function lastSyncMetaKey(userId: string): string {
 /**
  * Event-driven sync policy:
  * - perform one cloud reconciliation after the authenticated local garden is ready;
- * - do not poll, sync on focus, or retry on connectivity events;
+ * - refresh remote changes on focus/visibility and periodically while visible;
  * - synchronize after a successful local garden mutation;
  * - keep manual sync available through syncNow;
  * - if a new local mutation happens during an active sync, queue one pass;
@@ -46,12 +49,17 @@ export function useGardenAutoSync({
   gardenLoading,
   localChangeVersion,
   syncWithCloud,
+  refreshFromCloud,
 }: UseGardenAutoSyncOptions) {
   const runningRef = useRef(false);
   const pendingRef = useRef(false);
+  const needsPushRef = useRef(false);
   const initializedUserRef = useRef<string | null>(null);
+  const verifiedAccountOwnerUserRef = useRef<string | null>(null);
   const initialSyncStartedForUserRef = useRef<string | null>(null);
+  const lastRefreshAttemptAtRef = useRef(0);
   const [readyUserId, setReadyUserId] = useState<string | null>(null);
+  const [accountMismatch, setAccountMismatch] = useState(false);
   const previousChangeVersionRef = useRef(localChangeVersion);
   const [initialSyncReady, setInitialSyncReady] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -59,7 +67,9 @@ export function useGardenAutoSync({
   const canSync = Boolean(
     userId &&
     !authLoading &&
-    !gardenLoading,
+    !gardenLoading &&
+    !accountMismatch &&
+    readyUserId === userId,
   );
 
   const runSync = useCallback(async (): Promise<AutoSyncResult> => {
@@ -72,6 +82,7 @@ export function useGardenAutoSync({
 
     if (runningRef.current) {
       pendingRef.current = true;
+      needsPushRef.current = true;
       return { ok: true };
     }
 
@@ -82,6 +93,7 @@ export function useGardenAutoSync({
       do {
         pendingRef.current = false;
         result = await syncWithCloud();
+        needsPushRef.current = !result.ok;
 
         if (result.syncedAt) {
           setLastSyncedAt(result.syncedAt);
@@ -106,6 +118,38 @@ export function useGardenAutoSync({
     userId,
   ]);
 
+  const runRefresh = useCallback(async (): Promise<AutoSyncResult> => {
+    if (!canSync || !userId) {
+      return { ok: false, error: "Синхронизация пока недоступна." };
+    }
+
+    // A full push already includes a fresh server snapshot. Avoid overlapping
+    // reads/writes; local mutations queue a full sync through runSync.
+    if (runningRef.current) {
+      return { ok: true };
+    }
+
+    runningRef.current = true;
+    try {
+      const result = await refreshFromCloud();
+      if (result.syncedAt) {
+        setLastSyncedAt(result.syncedAt);
+        try {
+          await setMetaValue(lastSyncMetaKey(userId), result.syncedAt);
+        } catch {
+          // The server refresh succeeded; local timestamp is only a hint.
+        }
+      }
+      return result;
+    } finally {
+      runningRef.current = false;
+      if (pendingRef.current) {
+        pendingRef.current = false;
+        void runSync();
+      }
+    }
+  }, [canSync, refreshFromCloud, runSync, userId]);
+
   useEffect(() => {
     if (authLoading || gardenLoading) {
       setInitialSyncReady(false);
@@ -115,7 +159,10 @@ export function useGardenAutoSync({
 
     if (!userId) {
       initializedUserRef.current = null;
+      verifiedAccountOwnerUserRef.current = null;
       initialSyncStartedForUserRef.current = null;
+      needsPushRef.current = false;
+      setAccountMismatch(false);
       setReadyUserId(null);
       pendingRef.current = false;
       previousChangeVersionRef.current = localChangeVersion;
@@ -125,18 +172,52 @@ export function useGardenAutoSync({
     }
 
     if (initializedUserRef.current === userId) {
-      setReadyUserId(userId);
-      setInitialSyncReady(true);
+      if (verifiedAccountOwnerUserRef.current === userId) {
+        setReadyUserId(userId);
+        setInitialSyncReady(true);
+      }
       return;
     }
 
     setInitialSyncReady(false);
     setReadyUserId(null);
+    setAccountMismatch(false);
+    needsPushRef.current = false;
     initializedUserRef.current = userId;
+    verifiedAccountOwnerUserRef.current = null;
+    initialSyncStartedForUserRef.current = null;
     previousChangeVersionRef.current = localChangeVersion;
     let active = true;
 
     void (async () => {
+      try {
+        const owner = await getMetaValue<unknown>(ACCOUNT_OWNER_META_KEY);
+
+        if (active && typeof owner === "string" && owner !== userId) {
+          setAccountMismatch(true);
+          setInitialSyncReady(false);
+          setReadyUserId(null);
+          return;
+        }
+
+        if (active && owner !== userId) {
+          await setMetaValue(ACCOUNT_OWNER_META_KEY, userId);
+        }
+      } catch {
+        if (active) {
+          // Fail closed: never upload a local garden if its account ownership
+          // cannot be established reliably.
+          setAccountMismatch(true);
+          setInitialSyncReady(false);
+          setReadyUserId(null);
+        }
+        return;
+      }
+
+      if (active) {
+        verifiedAccountOwnerUserRef.current = userId;
+      }
+
       try {
         const stored = await getMetaValue<unknown>(
           lastSyncMetaKey(userId),
@@ -165,7 +246,6 @@ export function useGardenAutoSync({
   }, [
     authLoading,
     gardenLoading,
-    localChangeVersion,
     userId,
   ]);
 
@@ -211,9 +291,68 @@ export function useGardenAutoSync({
     userId,
   ]);
 
+  useEffect(() => {
+    if (!canSync || !userId || !initialSyncReady || readyUserId !== userId) {
+      return;
+    }
+
+    const refreshIfDue = (retryPendingPush = false) => {
+      if (document.visibilityState !== "visible") {
+        return;
+      }
+
+      const now = Date.now();
+      if (now - lastRefreshAttemptAtRef.current < 15_000) {
+        return;
+      }
+
+      lastRefreshAttemptAtRef.current = now;
+      if (needsPushRef.current) {
+        if (retryPendingPush) void runSync();
+        return;
+      }
+      void runRefresh();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        refreshIfDue(true);
+      }
+    };
+
+    const handleOnline = () => {
+      // Flush local changes that could not be uploaded while offline.
+      void runSync();
+    };
+
+    const handleFocus = () => refreshIfDue(true);
+
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("online", handleOnline);
+
+    const intervalId = window.setInterval(refreshIfDue, 60_000);
+
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("online", handleOnline);
+      window.clearInterval(intervalId);
+    };
+  }, [
+    canSync,
+    initialSyncReady,
+    readyUserId,
+    runRefresh,
+    runSync,
+    userId,
+  ]);
+
   return {
     syncNow: runSync,
+    refreshNow: runRefresh,
     initialSyncReady,
     lastSyncedAt,
+    accountMismatch,
   };
 }

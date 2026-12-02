@@ -43,6 +43,8 @@ export type {
 import {
   syncGarden,
 } from "../sync/syncGarden";
+import { getPlantsFromCloud } from "../sync/syncRepository";
+import { downloadMissingPhotos } from "../sync/photos/syncPhotos";
 
 function todayStr(): string {
   return new Date()
@@ -521,6 +523,45 @@ export function useGarden() {
       [],
     );
 
+  /**
+   * Read-only refresh from the shared account. It merges the remote snapshot
+   * with the latest IndexedDB records and downloads missing photo binaries,
+   * but never uploads local state from a device that may be stale.
+   */
+  const refreshFromCloud = useCallback(
+    async (): Promise<GardenSyncResult> => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        setSyncStatus("offline");
+        return { ok: false, error: "Нет подключения к интернету." };
+      }
+
+      setSyncStatus("syncing");
+      setSyncError(null);
+
+      try {
+        const remote = await getPlantsFromCloud();
+        const persistedPlants = await replaceAllPlantRecords(remote.plants);
+
+        setPlants(
+          persistedPlants.filter(plant => plant.deletedAt === null),
+        );
+
+        await downloadMissingPhotos(persistedPlants);
+
+        setLastSyncedAt(remote.syncedAt);
+        setSyncStatus("synced");
+
+        return { ok: true, syncedAt: remote.syncedAt };
+      } catch (error) {
+        const message = errorMessage(error);
+        setSyncStatus("error");
+        setSyncError(message);
+        return { ok: false, error: message };
+      }
+    },
+    [],
+  );
+
   return {
     plants,
 
@@ -541,6 +582,7 @@ export function useGarden() {
     clearGarden,
 
     syncWithCloud,
+    refreshFromCloud,
 
     ...plantActions,
 

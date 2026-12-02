@@ -384,3 +384,38 @@ export async function syncPlantsWithCloud(
       data.syncedAt,
   };
 }
+
+/**
+ * Read-only cloud snapshot used when another device may have changed the
+ * garden. Unlike a full sync this request never uploads stale local records
+ * or photo binaries; local edits are merged by the repository afterwards.
+ */
+export async function getPlantsFromCloud(): Promise<CloudSyncResult> {
+  const response = await fetch(
+    `${API_BASE_URL}/sync/plants`,
+    {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+
+  const data: unknown = await response.json();
+  if (
+    !isRecord(data) ||
+    !Array.isArray(data.plants) ||
+    !isIsoDate(data.syncedAt)
+  ) {
+    throw new Error("Сервер вернул некорректный снимок сада.");
+  }
+
+  return {
+    plants: data.plants.map(normalizeRemotePlant),
+    syncedAt: data.syncedAt,
+  };
+}
