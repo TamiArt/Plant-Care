@@ -32,13 +32,12 @@ test("initial authenticated readiness starts exactly one cloud reconciliation pe
     "utf8",
   );
 
-  assert.match(source, /setReadyUserId\(userId\)/);
-  assert.match(source, /initialSyncStartedForUserRef\.current === userId/);
-  assert.match(source, /initialSyncStartedForUserRef\.current = userId/);
+  assert.match(source, /setReadyUserId\\(userId\\)/);
+  assert.match(source, /initialSyncStartedForUserRef\\.current === userId/);
+  assert.match(source, /initialSyncStartedForUserRef\\.current = userId/);
   assert.match(source, /readyUserId !== userId/);
-  assert.match(source, /void runSync\(\)/);
+  assert.match(source, /void runSync\\(\\)/);
 });
-
 test("overlapping sync triggers are coalesced instead of polling", () => {
   const source = readFileSync(
     "src/features/garden/hooks/useGardenAutoSync.ts",
