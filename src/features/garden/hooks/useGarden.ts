@@ -413,6 +413,7 @@ export function useGarden() {
             setSyncError(null);
             setLastSyncedAt(null);
           },
+          false,
         ),
       [execute],
     );
