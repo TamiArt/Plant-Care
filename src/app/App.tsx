@@ -40,6 +40,8 @@ export default function App() {
       auth.isLoading,
     gardenLoading:
       garden.isLoading,
+    localChangeVersion:
+      garden.localChangeVersion,
     syncWithCloud:
       garden.syncWithCloud,
   });
@@ -187,12 +189,8 @@ export default function App() {
     async (plantId: string) => {
       const result = await garden.waterPlant(plantId);
 
-      // Persist locally first, then request immediate cloud sync.
-      // A failed sync is retried by the existing background sync flow.
-      if (result.ok && auth.isAuthenticated) {
-        void syncNow();
-      }
-
+      // A successful local mutation increments localChangeVersion.
+      // The event-driven sync hook sends it once; failures are not polled.
       return result;
     },
     [garden.waterPlant, auth.isAuthenticated, syncNow],
