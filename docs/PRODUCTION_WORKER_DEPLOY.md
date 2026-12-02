@@ -28,6 +28,6 @@ The workflow deploys only the Worker code from `main`. It does not apply D1 migr
 
 ## Verification
 
-The workflow checks `https://plantcare-api.plantcare-tami.workers.dev/health` and requires both `ok` and `database` to be true.
+The workflow checks `https://plantcare-api.plantcare-tami.workers.dev/health` and requires `ok`, `database` and the expected `workerBuild` marker (`photo-sync-diagnostics-v1`) to match. This verifies that the new Worker code, not merely an older healthy Worker, is serving requests.
 
 After a successful deployment, the frontend's authenticated **Мои данные → Проверить связи фотографий** action can inspect the signed-in account's active photo references. The diagnostics are read-only and do not repair, delete or reassign photos.
