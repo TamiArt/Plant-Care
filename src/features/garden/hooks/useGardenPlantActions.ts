@@ -126,7 +126,7 @@ export function useGardenPlantActions({
               ...(currentPlant.deletedPhotoIds ?? []),
               ...galleryResult.removedPhotoIds,
             ]),
-          ].filter(photoId => galleryResult.photoIds.includes(photoId)),
+          ].filter(photoId => !galleryResult.photoIds.includes(photoId)),
           updatedAt: nowIso(),
           deletedAt: null,
         };
