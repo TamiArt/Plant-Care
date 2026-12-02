@@ -200,25 +200,14 @@ export default {
       url.pathname === "/health"
     ) {
       try {
-        const result =
-          await env.DB
-            .prepare(
-              `
-                SELECT
-                  COUNT(*) AS userCount
-                FROM app_users
-              `,
-            )
-            .first<{
-              userCount: number;
-            }>();
+        await env.DB
+          .prepare("SELECT 1")
+          .first();
 
+        // Health is public for uptime checks; never expose account totals.
         return json({
           ok: true,
           database: true,
-          users:
-            result?.userCount ??
-            0,
           timestamp:
             new Date()
               .toISOString(),

@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { getSeasonLabel } from "../features/care";
 import { useGlobalCareNotes } from "./components/GlobalNotesScreen";
 import { getInitialTab, type Tab } from "./navigation";
 import {
