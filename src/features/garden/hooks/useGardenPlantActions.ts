@@ -243,6 +243,10 @@ export function useGardenPlantActions({
       }
 
       const mutated = mutate(currentPlant);
+      if (mutated === currentPlant) {
+        return { ok: true };
+      }
+
       const nextPlant: UserPlant = {
         ...mutated,
         id: currentPlant.id,
