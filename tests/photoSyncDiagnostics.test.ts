@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { analyzePhotoSyncState } from "../worker/photos/photoDiagnostics.ts";
 
 test("reports referenced photos with no metadata row without exposing blob data", () => {
@@ -105,4 +106,11 @@ test("flags duplicate active references across plants", () => {
 
   assert.equal(result.issues.length, 2);
   assert.ok(result.issues.every(issue => issue.status === "duplicate_reference"));
+});
+
+test("production health endpoint exposes a build marker for deployment verification", () => {
+  const source = readFileSync("worker/index.ts", "utf8");
+
+  assert.match(source, /const WORKER_BUILD = "photo-sync-diagnostics-v1"/);
+  assert.match(source, /workerBuild: WORKER_BUILD/);
 });
