@@ -5,6 +5,7 @@ import {
 import {
   hasAllCareHistory,
   hasAllPhotoTombstones,
+  hasAllPhotoReferences,
   mergeCareHistoryPlant,
 } from "./syncMerge";
 import {
@@ -270,6 +271,10 @@ export async function handleSyncPlants(
             candidate,
           ) &&
           hasAllPhotoTombstones(
+            persisted,
+            candidate,
+          ) &&
+          hasAllPhotoReferences(
             persisted,
             candidate,
           );
