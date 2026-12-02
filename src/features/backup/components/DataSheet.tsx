@@ -498,6 +498,8 @@ export function DataSheet({
                               ? "нет записи фотографии на сервере"
                               : issue.status === "deleted_photo_row"
                                 ? "фотография помечена удалённой"
+                                : issue.status === "missing_photo_blob"
+                                  ? "в записи отсутствует бинарный файл или его размер не совпадает"
                                 : issue.status === "wrong_plant"
                                   ? "запись связана с другим растением"
                                   : "один ID указан у нескольких растений"}
