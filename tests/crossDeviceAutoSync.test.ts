@@ -26,7 +26,7 @@ test("cloud sync does not run on focus, visibility, or network restoration", () 
   assert.doesNotMatch(source, /addEventListener\(["']online/);
 });
 
-test("initial authenticated readiness does not automatically start a cloud sync", () => {
+test("initial authenticated readiness starts exactly one cloud reconciliation per user", () => {
   const source = readFileSync(
     "src/features/garden/hooks/useGardenAutoSync.ts",
     "utf8",
