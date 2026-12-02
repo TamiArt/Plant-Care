@@ -29,6 +29,7 @@ export interface SyncPlant {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  [key: string]: unknown;
 }
 
 interface PlantRow {

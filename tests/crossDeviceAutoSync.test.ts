@@ -37,6 +37,20 @@ test("cloud refresh is throttled and skipped while the document is hidden", () =
   assert.match(source, /now - lastRefreshAttemptAtRef\.current < 15_000/);
 });
 
+
+test("a failed local push is retried on focus but not on the background timer", () => {
+  const source = readFileSync(
+    "src/features/garden/hooks/useGardenAutoSync.ts",
+    "utf8",
+  );
+
+  assert.match(source, /needsPushRef\.current = !result\.ok/);
+  assert.match(source, /const refreshIfDue = \(retryPendingPush = false\)/);
+  assert.match(source, /if \(needsPushRef\.current\)[\s\S]*?if \(retryPendingPush\) void runSync\(\)/);
+  assert.match(source, /const handleFocus = \(\) => refreshIfDue\(true\)/);
+  assert.match(source, /setInterval\(refreshIfDue, 60_000\)/);
+});
+
 test("initial authenticated readiness starts exactly one cloud reconciliation per user", () => {
   const source = readFileSync(
     "src/features/garden/hooks/useGardenAutoSync.ts",

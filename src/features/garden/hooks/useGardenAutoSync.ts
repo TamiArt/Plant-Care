@@ -51,6 +51,7 @@ export function useGardenAutoSync({
 }: UseGardenAutoSyncOptions) {
   const runningRef = useRef(false);
   const pendingRef = useRef(false);
+  const needsPushRef = useRef(false);
   const initializedUserRef = useRef<string | null>(null);
   const initialSyncStartedForUserRef = useRef<string | null>(null);
   const lastRefreshAttemptAtRef = useRef(0);
@@ -75,6 +76,7 @@ export function useGardenAutoSync({
 
     if (runningRef.current) {
       pendingRef.current = true;
+      needsPushRef.current = true;
       return { ok: true };
     }
 
@@ -85,6 +87,7 @@ export function useGardenAutoSync({
       do {
         pendingRef.current = false;
         result = await syncWithCloud();
+        needsPushRef.current = !result.ok;
 
         if (result.syncedAt) {
           setLastSyncedAt(result.syncedAt);
@@ -252,7 +255,7 @@ export function useGardenAutoSync({
       return;
     }
 
-    const refreshIfDue = () => {
+    const refreshIfDue = (retryPendingPush = false) => {
       if (document.visibilityState !== "visible") {
         return;
       }
@@ -263,12 +266,16 @@ export function useGardenAutoSync({
       }
 
       lastRefreshAttemptAtRef.current = now;
+      if (needsPushRef.current) {
+        if (retryPendingPush) void runSync();
+        return;
+      }
       void runRefresh();
     };
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        refreshIfDue();
+        refreshIfDue(true);
       }
     };
 
@@ -277,14 +284,16 @@ export function useGardenAutoSync({
       void runSync();
     };
 
-    window.addEventListener("focus", refreshIfDue);
+    const handleFocus = () => refreshIfDue(true);
+
+    window.addEventListener("focus", handleFocus);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("online", handleOnline);
 
     const intervalId = window.setInterval(refreshIfDue, 60_000);
 
     return () => {
-      window.removeEventListener("focus", refreshIfDue);
+      window.removeEventListener("focus", handleFocus);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("online", handleOnline);
       window.clearInterval(intervalId);
