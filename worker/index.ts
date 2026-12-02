@@ -13,10 +13,14 @@ import {
   handleGetPhoto,
   handlePutPhoto,
 } from "./photos/photoRoutes";
+import { handleGetPhotoSyncDiagnostics } from "./photos/photoDiagnostics";
 
 export interface Env extends AuthEnv {
   APP_ENV: string;
 }
+
+// Bump this marker when a production Worker change needs runtime verification.
+const WORKER_BUILD = "photo-sync-diagnostics-v1";
 
 function json(
   data: unknown,
@@ -208,6 +212,7 @@ export default {
         return json({
           ok: true,
           database: true,
+          workerBuild: WORKER_BUILD,
           timestamp:
             new Date()
               .toISOString(),
@@ -354,6 +359,25 @@ export default {
               status: 500,
             },
           ),
+          request,
+        );
+      }
+    }
+
+    /*
+     * Read-only diagnostics for the authenticated user's photo gallery.
+     */
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/sync/photo-diagnostics"
+    ) {
+      try {
+        const response = await handleGetPhotoSyncDiagnostics(request, env);
+        return withCors(response, request);
+      } catch (error) {
+        console.error("Photo sync diagnostics failed:", error);
+        return withCors(
+          json({ error: "Не удалось проверить состояние фотографий." }, { status: 500 }),
           request,
         );
       }

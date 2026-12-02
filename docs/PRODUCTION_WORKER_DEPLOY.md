@@ -1,0 +1,33 @@
+# Production Cloudflare Worker deployment
+
+PlantCare has two independent production deployments:
+
+- Vercel serves the frontend.
+- Cloudflare Worker `plantcare-api` serves authentication, plant sync and photo APIs and is backed by the production D1 database.
+
+A successful Vercel deployment does not deploy the Worker.
+
+## One-time GitHub configuration
+
+Add these GitHub Actions secrets to the repository or to the `production` environment:
+
+- `CLOUDFLARE_API_TOKEN` — a Cloudflare API token with permission to edit Workers Scripts for the PlantCare account.
+- `CLOUDFLARE_ACCOUNT_ID` — the Cloudflare account ID that owns the Worker.
+
+Do not put `BETTER_AUTH_SECRET` in GitHub or rotate it as part of a routine Worker deployment. The existing Worker secret remains configured in Cloudflare.
+
+## Deploy
+
+1. Merge the reviewed changes into `main`.
+2. Open GitHub Actions → **Deploy production Cloudflare Worker**.
+3. Select **Run workflow** on `main`.
+4. Explicitly enable `confirm_production_deploy`.
+5. Wait for tests, production build, Wrangler dry-run, deployment and the production `/health` check to complete.
+
+The workflow deploys only the Worker code from `main`. It does not apply D1 migrations or modify photo rows. If a future change needs a schema migration, it must include a separately reviewed, explicitly ordered migration step and a backup/rollback plan before production rollout.
+
+## Verification
+
+The workflow checks `https://plantcare-api.plantcare-tami.workers.dev/health` and requires `ok`, `database` and the expected `workerBuild` marker (`photo-sync-diagnostics-v1`) to match. This verifies that the new Worker code, not merely an older healthy Worker, is serving requests.
+
+After a successful deployment, the frontend's authenticated **Мои данные → Проверить связи фотографий** action can inspect the signed-in account's active photo references. The diagnostics are read-only and do not repair, delete or reassign photos.

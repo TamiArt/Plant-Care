@@ -26,21 +26,18 @@ test("cloud sync does not run on focus, visibility, or network restoration", () 
   assert.doesNotMatch(source, /addEventListener\(["']online/);
 });
 
-test("initial authenticated readiness does not automatically start a cloud sync", () => {
+test("initial authenticated readiness starts exactly one cloud reconciliation per user", () => {
   const source = readFileSync(
     "src/features/garden/hooks/useGardenAutoSync.ts",
     "utf8",
   );
 
-  const initialization = source.slice(
-    source.indexOf("initializedUserRef.current = userId;"),
-    source.indexOf("return () => {", source.indexOf("initializedUserRef.current = userId;")),
-  );
-
-  assert.match(initialization, /setInitialSyncReady\(true\)/);
-  assert.doesNotMatch(initialization, /runSync()/);
+  assert.ok(source.includes("setReadyUserId(userId)"));
+  assert.ok(source.includes("initialSyncStartedForUserRef.current === userId"));
+  assert.ok(source.includes("initialSyncStartedForUserRef.current = userId"));
+  assert.ok(source.includes("readyUserId !== userId"));
+  assert.ok(source.includes("void runSync()"));
 });
-
 test("overlapping sync triggers are coalesced instead of polling", () => {
   const source = readFileSync(
     "src/features/garden/hooks/useGardenAutoSync.ts",

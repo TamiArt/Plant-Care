@@ -16,6 +16,7 @@ import {
   Download,
   LogIn,
   LogOut,
+  Search,
   Upload,
   UserRound,
   X,
@@ -37,6 +38,11 @@ import type {
   AuthResult,
   AuthUser,
 } from "../../auth";
+
+import {
+  getPhotoSyncDiagnostics,
+  type PhotoSyncDiagnostics,
+} from "../../garden/sync/photos/photoSyncDiagnostics";
 
 import {
   createBackup,
@@ -113,6 +119,31 @@ export function DataSheet({
     useState<"replace" | "merge">(
       "merge",
     );
+
+  const [photoDiagnostics, setPhotoDiagnostics] =
+    useState<PhotoSyncDiagnostics | null>(null);
+  const [photoDiagnosticsLoading, setPhotoDiagnosticsLoading] =
+    useState(false);
+  const [photoDiagnosticsError, setPhotoDiagnosticsError] =
+    useState("");
+
+  const handlePhotoDiagnostics = async () => {
+    if (photoDiagnosticsLoading || !authUser) return;
+    setPhotoDiagnosticsLoading(true);
+    setPhotoDiagnosticsError("");
+    try {
+      setPhotoDiagnostics(await getPhotoSyncDiagnostics());
+    } catch (error) {
+      setPhotoDiagnostics(null);
+      setPhotoDiagnosticsError(
+        error instanceof Error
+          ? error.message
+          : "Не удалось проверить фотографии.",
+      );
+    } finally {
+      setPhotoDiagnosticsLoading(false);
+    }
+  };
 
   const [
     logoutLoading,
@@ -419,6 +450,73 @@ export function DataSheet({
             }
             onSync={onSync}
           />
+
+          {authUser && (
+            <div className="mb-4 rounded-2xl border border-border bg-card p-4">
+              <p className="mb-1 text-sm font-semibold text-foreground">
+                Проверка фотографий
+              </p>
+              <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
+                Проверяет, подтверждены ли сервером ссылки на фотографии и совпадают ли они с записями галереи. Содержимое фотографий не загружается и не изменяется.
+              </p>
+              <button
+                type="button"
+                disabled={photoDiagnosticsLoading}
+                onClick={() => void handlePhotoDiagnostics()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-border py-2.5 text-xs font-medium text-foreground disabled:opacity-50"
+              >
+                <Search size={14} />
+                {photoDiagnosticsLoading ? "Проверяем…" : "Проверить связи фотографий"}
+              </button>
+
+              {photoDiagnosticsError && (
+                <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-700">
+                  {photoDiagnosticsError}
+                </p>
+              )}
+
+              {photoDiagnostics && (
+                <div className="mt-3 rounded-xl bg-secondary p-3">
+                  <p className="text-xs font-medium text-foreground">
+                    Проверено ссылок: {photoDiagnostics.checkedReferences}. Подтверждено: {photoDiagnostics.confirmedReferences}.
+                  </p>
+                  {photoDiagnostics.issues.length === 0 ? (
+                    <p className="mt-1 text-xs text-emerald-700">
+                      Все активные ссылки на фотографии подтверждены сервером.
+                    </p>
+                  ) : (
+                    <>
+                      <p className="mt-1 text-xs font-medium text-red-700">
+                        Найдено проблем: {photoDiagnostics.issues.length}
+                      </p>
+                      <ul className="mt-2 space-y-2">
+                        {photoDiagnostics.issues.map(issue => (
+                          <li key={issue.plantId + ":" + issue.photoId} className="break-all text-[11px] leading-relaxed text-muted-foreground">
+                            <span className="font-medium text-foreground">{issue.photoId}</span>
+                            {" · "}
+                            {issue.status === "missing_photo_row"
+                              ? "нет записи фотографии на сервере"
+                              : issue.status === "deleted_photo_row"
+                                ? "фотография помечена удалённой"
+                                : issue.status === "missing_photo_blob"
+                                  ? "в записи отсутствует бинарный файл или его размер не совпадает"
+                                : issue.status === "wrong_plant"
+                                  ? "запись связана с другим растением"
+                                  : "один ID указан у нескольких растений"}
+                            {" · растение "}
+                            {issue.plantId}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  <p className="mt-2 text-[10px] text-muted-foreground">
+                    Отчёт только для чтения. Автоматическое исправление и удаление данных не выполняются.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* LOCAL STORAGE */}
 
