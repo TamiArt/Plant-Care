@@ -152,6 +152,19 @@ export async function handleGetPhotoSyncDiagnostics(
   const requestedPairs = urlSearchParams(request.url);
   const plantsById = new Map(plantsResult.results.map(plant => [plant.id, plant]));
   const photosById = new Map(photosResult.results.map(photo => [photo.id, photo]));
+  const activePlantIdsByPhotoId = new Map<string, Set<string>>();
+  for (const plant of plantsResult.results) {
+    if (plant.deleted_at !== null) continue;
+    const tombstones = new Set(parseStringArray(plant.deleted_photo_ids));
+    const ids = new Set(parseStringArray(plant.photo_ids));
+    if (plant.photo_id) ids.add(plant.photo_id);
+    for (const photoId of ids) {
+      if (tombstones.has(photoId)) continue;
+      const owners = activePlantIdsByPhotoId.get(photoId) ?? new Set<string>();
+      owners.add(plant.id);
+      activePlantIdsByPhotoId.set(photoId, owners);
+    }
+  }
   const requestedIssues: PhotoReferenceIssue[] = [];
   let requestedConfirmedReferences = 0;
 
@@ -160,7 +173,9 @@ export async function handleGetPhotoSyncDiagnostics(
     const photo = photosById.get(pair.photoId);
     let status: PhotoReferenceStatus | null = null;
 
-    if (!plant) {
+    if ((activePlantIdsByPhotoId.get(pair.photoId)?.size ?? 0) > 1) {
+      status = "duplicate_reference";
+    } else if (!plant) {
       status = "missing_plant";
     } else if (plant.deleted_at !== null) {
       status = "deleted_plant";
