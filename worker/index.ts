@@ -19,6 +19,9 @@ export interface Env extends AuthEnv {
   APP_ENV: string;
 }
 
+// Bump this marker when a production Worker change needs runtime verification.
+const WORKER_BUILD = "photo-sync-diagnostics-v1";
+
 function json(
   data: unknown,
   init: ResponseInit = {},
@@ -209,6 +212,7 @@ export default {
         return json({
           ok: true,
           database: true,
+          workerBuild: WORKER_BUILD,
           timestamp:
             new Date()
               .toISOString(),
