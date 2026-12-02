@@ -22,6 +22,7 @@ export interface UseGardenAutoSyncOptions {
   gardenLoading: boolean;
   localChangeVersion: number;
   syncWithCloud: () => Promise<AutoSyncResult>;
+  refreshFromCloud: () => Promise<AutoSyncResult>;
 }
 
 function lastSyncMetaKey(userId: string): string {
@@ -31,7 +32,7 @@ function lastSyncMetaKey(userId: string): string {
 /**
  * Event-driven sync policy:
  * - perform one cloud reconciliation after the authenticated local garden is ready;
- * - do not poll, sync on focus, or retry on connectivity events;
+ * - refresh remote changes on focus/visibility and periodically while visible;
  * - synchronize after a successful local garden mutation;
  * - keep manual sync available through syncNow;
  * - if a new local mutation happens during an active sync, queue one pass;
@@ -46,11 +47,13 @@ export function useGardenAutoSync({
   gardenLoading,
   localChangeVersion,
   syncWithCloud,
+  refreshFromCloud,
 }: UseGardenAutoSyncOptions) {
   const runningRef = useRef(false);
   const pendingRef = useRef(false);
   const initializedUserRef = useRef<string | null>(null);
   const initialSyncStartedForUserRef = useRef<string | null>(null);
+  const lastRefreshAttemptAtRef = useRef(0);
   const [readyUserId, setReadyUserId] = useState<string | null>(null);
   const previousChangeVersionRef = useRef(localChangeVersion);
   const [initialSyncReady, setInitialSyncReady] = useState(false);
@@ -106,6 +109,38 @@ export function useGardenAutoSync({
     userId,
   ]);
 
+  const runRefresh = useCallback(async (): Promise<AutoSyncResult> => {
+    if (!canSync || !userId) {
+      return { ok: false, error: "Синхронизация пока недоступна." };
+    }
+
+    // A full push already includes a fresh server snapshot. Avoid overlapping
+    // reads/writes; local mutations queue a full sync through runSync.
+    if (runningRef.current) {
+      return { ok: true };
+    }
+
+    runningRef.current = true;
+    try {
+      const result = await refreshFromCloud();
+      if (result.syncedAt) {
+        setLastSyncedAt(result.syncedAt);
+        try {
+          await setMetaValue(lastSyncMetaKey(userId), result.syncedAt);
+        } catch {
+          // The server refresh succeeded; local timestamp is only a hint.
+        }
+      }
+      return result;
+    } finally {
+      runningRef.current = false;
+      if (pendingRef.current) {
+        pendingRef.current = false;
+        void runSync();
+      }
+    }
+  }, [canSync, refreshFromCloud, runSync, userId]);
+
   useEffect(() => {
     if (authLoading || gardenLoading) {
       setInitialSyncReady(false);
@@ -133,6 +168,7 @@ export function useGardenAutoSync({
     setInitialSyncReady(false);
     setReadyUserId(null);
     initializedUserRef.current = userId;
+    initialSyncStartedForUserRef.current = null;
     previousChangeVersionRef.current = localChangeVersion;
     let active = true;
 
@@ -211,8 +247,60 @@ export function useGardenAutoSync({
     userId,
   ]);
 
+  useEffect(() => {
+    if (!canSync || !userId || !initialSyncReady || readyUserId !== userId) {
+      return;
+    }
+
+    const refreshIfDue = () => {
+      if (document.visibilityState !== "visible") {
+        return;
+      }
+
+      const now = Date.now();
+      if (now - lastRefreshAttemptAtRef.current < 15_000) {
+        return;
+      }
+
+      lastRefreshAttemptAtRef.current = now;
+      void runRefresh();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        refreshIfDue();
+      }
+    };
+
+    const handleOnline = () => {
+      // Flush local changes that could not be uploaded while offline.
+      void runSync();
+    };
+
+    window.addEventListener("focus", refreshIfDue);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("online", handleOnline);
+
+    const intervalId = window.setInterval(refreshIfDue, 60_000);
+
+    return () => {
+      window.removeEventListener("focus", refreshIfDue);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("online", handleOnline);
+      window.clearInterval(intervalId);
+    };
+  }, [
+    canSync,
+    initialSyncReady,
+    readyUserId,
+    runRefresh,
+    runSync,
+    userId,
+  ]);
+
   return {
     syncNow: runSync,
+    refreshNow: runRefresh,
     initialSyncReady,
     lastSyncedAt,
   };
