@@ -36,7 +36,7 @@ test("recognizes valid, deleted, and wrongly linked photo rows", () => {
   ], [
     { id: "valid", plant_id: "plant-1", deleted_at: null, byte_size: 10, blob_size: 10 },
     { id: "deleted", plant_id: "plant-1", deleted_at: "2026-01-01", byte_size: 10, blob_size: 10 },
-    { id: "wrong", plant_id: "plant-2", deleted_at: null, byte_size: 10 },
+    { id: "wrong", plant_id: "plant-2", deleted_at: null, byte_size: 10, blob_size: 10 },
   ]);
 
   assert.equal(result.checkedReferences, 3);
@@ -64,7 +64,7 @@ test("ignores tombstoned references and soft-deleted plants", () => {
       deleted_at: "2026-01-01",
     },
   ], [
-    { id: "active-id", plant_id: "plant-active", deleted_at: null, byte_size: 10 },
+    { id: "active-id", plant_id: "plant-active", deleted_at: null, byte_size: 10, blob_size: 10 },
   ]);
 
   assert.deepEqual(result, {
@@ -100,7 +100,7 @@ test("flags duplicate active references across plants", () => {
     { id: "plant-1", photo_id: null, photo_ids: '["shared"]', deleted_photo_ids: "[]", deleted_at: null },
     { id: "plant-2", photo_id: null, photo_ids: '["shared"]', deleted_photo_ids: "[]", deleted_at: null },
   ], [
-    { id: "shared", plant_id: "plant-1", deleted_at: null, byte_size: 10 },
+    { id: "shared", plant_id: "plant-1", deleted_at: null, byte_size: 10, blob_size: 10 },
   ]);
 
   assert.equal(result.issues.length, 2);
