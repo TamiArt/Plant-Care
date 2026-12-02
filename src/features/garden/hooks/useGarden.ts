@@ -455,12 +455,13 @@ export function useGarden() {
               localRecords,
             );
 
-          await replaceAllPlantRecords(
-            result.plants,
-          );
+          const persistedPlants =
+            await replaceAllPlantRecords(
+              result.plants,
+            );
 
           setPlants(
-            result.plants.filter(
+            persistedPlants.filter(
               plant =>
                 plant.deletedAt ===
                 null,
