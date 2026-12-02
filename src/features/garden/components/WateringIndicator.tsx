@@ -4,16 +4,20 @@ function WaterDrop({
   filled,
   urgent,
   muted,
+  warning,
 }: {
   filled: boolean;
   urgent: boolean;
   muted: boolean;
+  warning: boolean;
 }) {
   const color = urgent
     ? "#ef4444"
     : muted
       ? "#9ca3af"
-      : "#2d5a27";
+      : warning
+        ? "#d97706"
+        : "#2d5a27";
 
   return (
     <svg width="9" height="12" viewBox="0 0 9 12" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -33,7 +37,7 @@ export function WateringIndicator({ status, interval }: { status: WateringStatus
   const total = Math.min(Math.max(0, interval), maximumDrops);
   const urgent = status.color === "red";
   const muted = status.color === "gray";
-  const dueToday = status.daysUntil === 0 && !muted;
+  const warning = status.color === "yellow";
   const filled = urgent
     ? 0
     : interval <= maximumDrops
@@ -60,6 +64,7 @@ export function WateringIndicator({ status, interval }: { status: WateringStatus
             filled={index < filled}
             urgent={urgent}
             muted={muted}
+            warning={warning}
           />
         ))}
       </div>
