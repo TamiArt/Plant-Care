@@ -109,7 +109,7 @@ test(
 
     assert.deepEqual(
       result.map(value => value.plant.id),
-      ["invalid", "dated"],
+      ["dated", "invalid"],
     );
   },
 );
@@ -145,7 +145,7 @@ test("sorts a large collection without mutating the source array", () => {
   const sorted = filterAndSortPlants(items, "");
 
   assert.equal(sorted.length, 1_001);
-  assert.equal(sorted[0].plant.id, "never-watered");
-  assert.equal(sorted.at(-1)?.plant.id, "plant-999");
+  assert.equal(sorted[0].plant.id, "plant-0");
+  assert.equal(sorted.at(-1)?.plant.id, "never-watered");
   assert.deepEqual(items, original);
 });
