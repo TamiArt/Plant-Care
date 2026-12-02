@@ -49,6 +49,8 @@ export function useGardenAutoSync({
   const runningRef = useRef(false);
   const pendingRef = useRef(false);
   const initializedUserRef = useRef<string | null>(null);
+  const initialSyncStartedForUserRef = useRef<string | null>(null);
+  const [readyUserId, setReadyUserId] = useState<string | null>(null);
   const previousChangeVersionRef = useRef(localChangeVersion);
   const [initialSyncReady, setInitialSyncReady] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -106,11 +108,14 @@ export function useGardenAutoSync({
   useEffect(() => {
     if (authLoading || gardenLoading) {
       setInitialSyncReady(false);
+      setReadyUserId(null);
       return;
     }
 
     if (!userId) {
       initializedUserRef.current = null;
+      initialSyncStartedForUserRef.current = null;
+      setReadyUserId(null);
       pendingRef.current = false;
       previousChangeVersionRef.current = localChangeVersion;
       setLastSyncedAt(null);
@@ -119,10 +124,13 @@ export function useGardenAutoSync({
     }
 
     if (initializedUserRef.current === userId) {
+      setReadyUserId(userId);
       setInitialSyncReady(true);
       return;
     }
 
+    setInitialSyncReady(false);
+    setReadyUserId(null);
     initializedUserRef.current = userId;
     previousChangeVersionRef.current = localChangeVersion;
     let active = true;
@@ -145,8 +153,7 @@ export function useGardenAutoSync({
       }
 
       if (active) {
-        // Ready means the local garden is ready; it does not imply a cloud
-        // request. This avoids automatic retries for unresolved photo conflicts.
+        setReadyUserId(userId);
         setInitialSyncReady(true);
       }
     })();
@@ -162,7 +169,28 @@ export function useGardenAutoSync({
   ]);
 
   useEffect(() => {
-    if (!canSync || !userId || !initialSyncReady) {
+    if (!canSync || !userId || readyUserId !== userId) {
+      return;
+    }
+
+    if (initialSyncStartedForUserRef.current === userId) {
+      return;
+    }
+
+    // Fetch/merge the cloud snapshot once per authenticated session. A failed
+    // initial sync is not retried automatically; manual sync or a new local
+    // mutation remains the explicit retry path.
+    initialSyncStartedForUserRef.current = userId;
+    void runSync();
+  }, [
+    canSync,
+    readyUserId,
+    runSync,
+    userId,
+  ]);
+
+  useEffect(() => {
+    if (!canSync || !userId || !initialSyncReady || readyUserId !== userId) {
       previousChangeVersionRef.current = localChangeVersion;
       return;
     }
@@ -176,6 +204,7 @@ export function useGardenAutoSync({
   }, [
     canSync,
     initialSyncReady,
+    readyUserId,
     localChangeVersion,
     runSync,
     userId,
