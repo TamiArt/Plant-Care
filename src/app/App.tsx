@@ -44,6 +44,8 @@ export default function App() {
       garden.localChangeVersion,
     syncWithCloud:
       garden.syncWithCloud,
+    refreshFromCloud:
+      garden.refreshFromCloud,
   });
   const [tab, setTab] = useState<Tab>(() =>
     getInitialTab(window.location.search)
