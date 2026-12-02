@@ -2,28 +2,39 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-test("cloud sync is triggered by successful local mutations, not polling", () => {
+test("cross-device changes refresh when the app regains focus or visibility", () => {
   const source = readFileSync(
     "src/features/garden/hooks/useGardenAutoSync.ts",
     "utf8",
   );
 
-  assert.match(source, /localChangeVersion/);
-  assert.match(source, /previousChangeVersionRef.current === localChangeVersion/);
-  assert.match(source, /void runSync()/);
-  assert.doesNotMatch(source, /window.setInterval/);
-  assert.doesNotMatch(source, /setTimeout/);
+  assert.match(source, /addEventListener\("focus"/);
+  assert.match(source, /addEventListener\("visibilitychange"/);
+  assert.match(source, /runRefresh\(\)/);
+  assert.match(source, /refreshFromCloud/);
 });
 
-test("cloud sync does not run on focus, visibility, or network restoration", () => {
+test("visible sessions periodically pull cloud changes and reconnect pushes local edits", () => {
   const source = readFileSync(
     "src/features/garden/hooks/useGardenAutoSync.ts",
     "utf8",
   );
 
-  assert.doesNotMatch(source, /addEventListener\(["']focus/);
-  assert.doesNotMatch(source, /visibilitychange/);
-  assert.doesNotMatch(source, /addEventListener\(["']online/);
+  assert.match(source, /setInterval\(refreshIfDue, 60_000\)/);
+  assert.match(source, /addEventListener\("online", handleOnline\)/);
+  assert.match(source, /void runSync\(\)/);
+  assert.match(source, /removeEventListener\("focus"/);
+  assert.match(source, /clearInterval\(intervalId\)/);
+});
+
+test("cloud refresh is throttled and skipped while the document is hidden", () => {
+  const source = readFileSync(
+    "src/features/garden/hooks/useGardenAutoSync.ts",
+    "utf8",
+  );
+
+  assert.match(source, /document\.visibilityState !== "visible"/);
+  assert.match(source, /now - lastRefreshAttemptAtRef\.current < 15_000/);
 });
 
 test("initial authenticated readiness starts exactly one cloud reconciliation per user", () => {
