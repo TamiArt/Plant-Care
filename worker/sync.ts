@@ -5,6 +5,7 @@ import {
 import {
   hasAllCareHistory,
   hasAllPhotoTombstones,
+  hasAllPhotoReferences,
   mergeCareHistoryPlant,
 } from "./syncMerge";
 import {
@@ -272,6 +273,10 @@ export async function handleSyncPlants(
           hasAllPhotoTombstones(
             persisted,
             candidate,
+          ) &&
+          hasAllPhotoReferences(
+            persisted,
+            candidate,
           );
       });
 
@@ -286,7 +291,7 @@ export async function handleSyncPlants(
 
   return json(
     {
-      error: "Не удалось завершить синхронизацию истории ухода и удалённых фотографий из-за параллельных изменений. Повторите попытку.",
+      error: "Не удалось сохранить согласованное состояние истории ухода и галереи фотографий из-за параллельных изменений. Повторите попытку.",
       retryable: true,
     },
     { status: 409 },

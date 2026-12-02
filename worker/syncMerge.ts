@@ -207,6 +207,45 @@ export function hasAllCareHistory(
 }
 
 /**
+ * Returns true when the persisted gallery still references every active
+ * photo from the resolved candidate snapshot. This catches concurrent
+ * guarded UPSERTs that can otherwise return a successful response while
+ * silently retaining a different gallery version.
+ */
+export function hasAllPhotoReferences(
+  persisted: CareHistoryPlant,
+  candidate: CareHistoryPlant,
+): boolean {
+  const activeIds = (plant: CareHistoryPlant): Set<string> => {
+    const deleted = new Set(
+      Array.isArray(plant.deletedPhotoIds)
+        ? plant.deletedPhotoIds.filter(id => typeof id === "string")
+        : [],
+    );
+    const ids = Array.isArray(plant.photoIds)
+      ? plant.photoIds.filter(
+          (id): id is string =>
+            typeof id === "string" && id.length > 0 && !deleted.has(id),
+        )
+      : [];
+
+    if (
+      typeof plant.photoId === "string" &&
+      plant.photoId.length > 0 &&
+      !deleted.has(plant.photoId) &&
+      !ids.includes(plant.photoId)
+    ) {
+      ids.unshift(plant.photoId);
+    }
+
+    return new Set(ids);
+  };
+
+  const stored = activeIds(persisted);
+  return [...activeIds(candidate)].every(id => stored.has(id));
+}
+
+/**
  * Returns true when persisted gallery metadata contains every deletion
  * tombstone from the candidate snapshot. A concurrent UPSERT can otherwise
  * replace the JSON array and silently drop a photo deletion.

@@ -115,13 +115,18 @@ export async function syncGarden(
     );
   }
 
+  // The second metadata exchange is authoritative for the gallery
+  // after concurrent device changes. Use its persisted snapshot for both
+  // binary transfer and the result applied to IndexedDB.
+  const confirmedPlants = galleryResult.plants;
+
   await syncPhotos(
-    mergedPlants,
+    confirmedPlants,
   );
 
   return {
-    plants: mergedPlants,
+    plants: confirmedPlants,
     syncedAt:
-      plantResult.syncedAt,
+      galleryResult.syncedAt,
   };
 }
