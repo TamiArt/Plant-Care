@@ -193,7 +193,7 @@ export default function App() {
       // The event-driven sync hook sends it once; failures are not polled.
       return result;
     },
-    [garden.waterPlant, auth.isAuthenticated, syncNow],
+    [garden.waterPlant],
   );
 
   const sharedScreenProps = {
