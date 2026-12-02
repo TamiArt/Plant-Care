@@ -37,8 +37,8 @@ function lastSyncMetaKey(userId: string): string {
  * - if a new local mutation happens during an active sync, queue one pass;
  * - a failed sync is not retried until another local mutation or manual action.
  *
- * Local IndexedDB remains the source of truth. No sync is started merely
- * because the app mounted or the user opened the settings screen.
+ * Local IndexedDB remains the source of truth. Initial reconciliation starts
+ * only after authentication and local storage are both ready.
  */
 export function useGardenAutoSync({
   userId,
