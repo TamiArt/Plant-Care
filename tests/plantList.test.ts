@@ -16,11 +16,13 @@ function item(
   russianName: string,
   nickname: string,
   wateringHistory: string[],
+  wateringInterval = 7,
 ) {
   const plant = {
     id,
     nickname,
     wateringHistory,
+    wateringInterval,
   } as UserPlant;
 
   const display: PlantDisplay = {
@@ -51,21 +53,25 @@ test(
 );
 
 test(
-  "watering priority puts never-watered plants first, then oldest watering first",
+  "watering priority sorts by days until the next watering, most overdue first",
   () => {
+    const now = Date.parse("2026-12-02T00:00:00.000Z");
     const result = filterAndSortPlants(
       [
-        item("fresh", "Фикус", "Свежий", ["2026-11-30"]),
-        item("old", "Азалия", "Давно не поливали", ["2026-11-01"]),
-        item("never", "Монстера", "Без полива", []),
-        item("middle", "Папоротник", "Средний", ["2026-11-15"]),
+        item("long-interval", "Фикус", "Давно поливали, но срок не скоро", ["2026-11-20"], 30),
+        item("overdue-less", "Папоротник", "Небольшая просрочка", ["2026-11-28"], 3),
+        item("overdue-most", "Азалия", "Большая просрочка", ["2026-11-15"], 7),
+        item("never", "Монстера", "Ещё не поливали", []),
+        item("due-today", "Орхидея", "Полить сегодня", ["2026-11-25"], 7),
+        item("tomorrow", "Спатифиллум", "Полить завтра", ["2026-11-26"], 7),
       ],
       "",
+      now,
     );
 
     assert.deepEqual(
       result.map(value => value.plant.id),
-      ["never", "old", "middle", "fresh"],
+      ["overdue-most", "overdue-less", "never", "due-today", "tomorrow", "long-interval"],
     );
   },
 );
@@ -103,7 +109,7 @@ test(
 
     assert.deepEqual(
       result.map(value => value.plant.id),
-      ["invalid", "dated"],
+      ["dated", "invalid"],
     );
   },
 );
@@ -136,10 +142,10 @@ test("sorts a large collection without mutating the source array", () => {
   items.push(item("never-watered", "Без полива", "Никогда", []));
   const original = [...items];
 
-  const sorted = filterAndSortPlants(items, "");
+  const sorted = filterAndSortPlants(items, "", Date.parse("2030-01-01T00:00:00.000Z"));
 
   assert.equal(sorted.length, 1_001);
-  assert.equal(sorted[0].plant.id, "never-watered");
-  assert.equal(sorted.at(-1)?.plant.id, "plant-999");
+  assert.equal(sorted[0].plant.id, "plant-0");
+  assert.equal(sorted.at(-1)?.plant.id, "never-watered");
   assert.deepEqual(items, original);
 });
