@@ -8,7 +8,7 @@ import {
   type SavePlantPhotoInput,
 } from "../repository/gardenRepository";
 import { getPlantPhotoIds } from "../model/photos";
-import { buildPhotoGallery } from "../model/photoGallery";
+import { buildPhotoGallery, mergePhotoDeletionTombstones } from "../model/photoGallery";
 import type {
   AddPlantInput,
   GardenOperationResult,
@@ -121,12 +121,11 @@ export function useGardenPlantActions({
           ...changes,
           photoIds: galleryResult.photoIds,
           photoId: requestedPrimary ?? galleryResult.primaryPhotoId,
-          deletedPhotoIds: [
-            ...new Set([
-              ...(currentPlant.deletedPhotoIds ?? []),
-              ...galleryResult.removedPhotoIds,
-            ]),
-          ].filter(photoId => galleryResult.photoIds.includes(photoId)),
+          deletedPhotoIds: mergePhotoDeletionTombstones(
+            currentPlant.deletedPhotoIds ?? [],
+            galleryResult.removedPhotoIds,
+            galleryResult.photoIds,
+          ),
           updatedAt: nowIso(),
           deletedAt: null,
         };
@@ -244,6 +243,10 @@ export function useGardenPlantActions({
       }
 
       const mutated = mutate(currentPlant);
+      if (mutated === currentPlant) {
+        return { ok: true };
+      }
+
       const nextPlant: UserPlant = {
         ...mutated,
         id: currentPlant.id,

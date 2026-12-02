@@ -40,6 +40,8 @@ export default function App() {
       auth.isLoading,
     gardenLoading:
       garden.isLoading,
+    localChangeVersion:
+      garden.localChangeVersion,
     syncWithCloud:
       garden.syncWithCloud,
   });
@@ -187,15 +189,11 @@ export default function App() {
     async (plantId: string) => {
       const result = await garden.waterPlant(plantId);
 
-      // Persist locally first, then request immediate cloud sync.
-      // A failed sync is retried by the existing background sync flow.
-      if (result.ok && auth.isAuthenticated) {
-        void syncNow();
-      }
-
+      // A successful local mutation increments localChangeVersion.
+      // The event-driven sync hook sends it once; failures are not polled.
       return result;
     },
-    [garden.waterPlant, auth.isAuthenticated, syncNow],
+    [garden.waterPlant],
   );
 
   const sharedScreenProps = {
@@ -221,11 +219,6 @@ export default function App() {
     return (
     <div className="app-shell relative flex h-full w-full flex-col overflow-hidden bg-background">
 <AppPwaStatus storageError={garden.storageError} />
-      {!initialSyncReady && !garden.isLoading && auth.isAuthenticated && (
-        <div role="status" className="pointer-events-none absolute left-1/2 top-3 z-[100] -translate-x-1/2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-sm">
-          Синхронизация в фоне…
-        </div>
-      )}
       <AppMainContent
         tab={tab}
         setTab={setTab}

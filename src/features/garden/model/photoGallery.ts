@@ -1,5 +1,23 @@
 export const MAX_PLANT_PHOTOS = 3;
 
+/**
+ * Keeps deletion tombstones for every removed photo while ensuring that
+ * an active gallery reference can never simultaneously be tombstoned.
+ */
+export function mergePhotoDeletionTombstones(
+  existingDeletedPhotoIds: string[],
+  removedPhotoIds: string[],
+  activePhotoIds: string[],
+): string[] {
+  const active = new Set(activePhotoIds);
+  return [...new Set([
+    ...existingDeletedPhotoIds,
+    ...removedPhotoIds,
+  ])]
+    .filter(photoId => !active.has(photoId))
+    .sort();
+}
+
 export interface PhotoGallerySlot<TPhoto> {
   photoId?: string;
   photo?: TPhoto;

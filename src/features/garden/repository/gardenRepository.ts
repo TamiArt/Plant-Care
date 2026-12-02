@@ -376,6 +376,36 @@ export async function replacePlants(
 }
 
 /**
+ * Resolves the server snapshot against the latest IndexedDB snapshot.
+ * Local records created or changed while the network request was running
+ * remain part of the returned UI state; remote-only records are added.
+ */
+export function resolveSyncedPlantRecords(
+  currentRecords: UserPlant[],
+  syncedPlants: UserPlant[],
+): UserPlant[] {
+  const currentById = new Map(
+    currentRecords.map(plant => [plant.id, plant]),
+  );
+
+  const resolved = syncedPlants.map(plant => {
+    const local = currentById.get(plant.id);
+    return normalizePlantRecord(
+      local ? mergeSyncedPlant(local, plant) : plant,
+    );
+  });
+
+  const syncedIds = new Set(syncedPlants.map(plant => plant.id));
+  for (const local of currentRecords) {
+    if (!syncedIds.has(local.id)) {
+      resolved.push(normalizePlantRecord(local));
+    }
+  }
+
+  return resolved;
+}
+
+/**
  * Применяет серверный результат синхронизации.
  *
  * В той же readwrite-транзакции сначала читается
@@ -385,68 +415,23 @@ export async function replacePlants(
  */
 export async function replaceAllPlantRecords(
   plants: UserPlant[],
-): Promise<void> {
-  const database =
-    await getGardenDb();
+): Promise<UserPlant[]> {
+  const database = await getGardenDb();
+  const transaction = database.transaction("plants", "readwrite");
+  const plantStore = transaction.objectStore("plants");
 
-  const transaction =
-    database.transaction(
-      "plants",
-      "readwrite",
-    );
-
-  const plantStore =
-    transaction.objectStore(
-      "plants",
-    );
-
-  const currentRecords =
-    (await plantStore.getAll()).map(
-      normalizePlantRecord,
-    );
-
-  const currentById =
-    new Map(
-      currentRecords.map(
-        plant => [plant.id, plant],
-      ),
-    );
-
-  const resolved =
-    plants.map(plant => {
-      const local =
-        currentById.get(plant.id);
-
-      return normalizePlantRecord(
-        local
-          ? mergeSyncedPlant(
-              local,
-              plant,
-            )
-          : plant,
-      );
-    });
-
-  const remoteIds =
-    new Set(
-      plants.map(
-        plant => plant.id,
-      ),
-    );
-
-  for (const local of currentRecords) {
-    if (!remoteIds.has(local.id)) {
-      resolved.push(local);
-    }
-  }
+  // Read inside the same readwrite transaction so writes completed while
+  // the network request was in flight are included in the resolved snapshot.
+  const currentRecords = (await plantStore.getAll()).map(normalizePlantRecord);
+  const resolved = resolveSyncedPlantRecords(currentRecords, plants);
 
   await plantStore.clear();
-
   for (const plant of resolved) {
     await plantStore.put(plant);
   }
 
   await transaction.done;
+  return resolved;
 }
 
 /**

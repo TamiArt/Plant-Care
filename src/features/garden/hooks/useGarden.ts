@@ -12,6 +12,7 @@ import {
   getAllPlantRecords,
   getAllPlants,
   replaceAllPlantRecords,
+  resolveSyncedPlantRecords,
   replacePlants as replacePlantsInDb,
 } from "../repository/gardenRepository";
 
@@ -199,6 +200,11 @@ export function useGarden() {
     string | null
   >(null);
 
+  const [
+    localChangeVersion,
+    setLocalChangeVersion,
+  ] = useState(0);
+
   useEffect(() => {
     let active = true;
 
@@ -255,11 +261,16 @@ export function useGarden() {
       async (
         operation:
           () => Promise<void>,
+        markAsLocalChange = true,
       ): Promise<
         GardenOperationResult
       > => {
         try {
           await operation();
+
+          if (markAsLocalChange) {
+            setLocalChangeVersion(version => version + 1);
+          }
 
           setStorageError(
             null,
@@ -386,6 +397,7 @@ export function useGarden() {
               await getAllPlants(),
             );
           },
+          false,
         ),
       [execute],
     );
@@ -401,6 +413,7 @@ export function useGarden() {
             setSyncError(null);
             setLastSyncedAt(null);
           },
+          false,
         ),
       [execute],
     );
@@ -455,12 +468,16 @@ export function useGarden() {
               localRecords,
             );
 
-          await replaceAllPlantRecords(
-            result.plants,
-          );
+          const persistedPlants =
+            await replaceAllPlantRecords(
+              result.plants,
+            );
 
-          setPlants(
-            result.plants.filter(
+          setPlants(current =>
+            resolveSyncedPlantRecords(
+              current,
+              persistedPlants,
+            ).filter(
               plant =>
                 plant.deletedAt ===
                 null,
@@ -516,6 +533,8 @@ export function useGarden() {
     syncStatus,
     syncError,
     lastSyncedAt,
+
+    localChangeVersion,
 
     reload,
 

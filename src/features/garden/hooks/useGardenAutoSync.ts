@@ -20,6 +20,7 @@ export interface UseGardenAutoSyncOptions {
   userId: string | null;
   authLoading: boolean;
   gardenLoading: boolean;
+  localChangeVersion: number;
   syncWithCloud: () => Promise<AutoSyncResult>;
 }
 
@@ -28,25 +29,27 @@ function lastSyncMetaKey(userId: string): string {
 }
 
 /**
- * Cross-device sync policy:
- * - sync immediately after an authenticated session becomes ready;
- * - retry periodically while the app remains open;
- * - sync again when the app returns to the foreground or connectivity returns;
- * - serialize concurrent requests and queue one follow-up pass if a trigger
- *   fires during an active sync.
+ * Event-driven sync policy:
+ * - do not poll, sync on focus, or retry on connectivity events;
+ * - synchronize after a successful local garden mutation;
+ * - keep manual sync available through syncNow;
+ * - if a new local mutation happens during an active sync, queue one pass;
+ * - a failed sync is not retried until another local mutation or manual action.
  *
- * Local IndexedDB remains the offline source of truth. Cloud sync is not gated
- * by a 24-hour marker because another device may have changed data at any time.
+ * Local IndexedDB remains the source of truth. No sync is started merely
+ * because the app mounted or the user opened the settings screen.
  */
 export function useGardenAutoSync({
   userId,
   authLoading,
   gardenLoading,
+  localChangeVersion,
   syncWithCloud,
 }: UseGardenAutoSyncOptions) {
   const runningRef = useRef(false);
   const pendingRef = useRef(false);
   const initializedUserRef = useRef<string | null>(null);
+  const previousChangeVersionRef = useRef(localChangeVersion);
   const [initialSyncReady, setInitialSyncReady] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
@@ -109,19 +112,19 @@ export function useGardenAutoSync({
     if (!userId) {
       initializedUserRef.current = null;
       pendingRef.current = false;
+      previousChangeVersionRef.current = localChangeVersion;
       setLastSyncedAt(null);
       setInitialSyncReady(true);
       return;
     }
 
-    if (
-      initializedUserRef.current === userId &&
-      initialSyncReady
-    ) {
+    if (initializedUserRef.current === userId) {
+      setInitialSyncReady(true);
       return;
     }
 
     initializedUserRef.current = userId;
+    previousChangeVersionRef.current = localChangeVersion;
     let active = true;
 
     void (async () => {
@@ -138,14 +141,12 @@ export function useGardenAutoSync({
           setLastSyncedAt(stored);
         }
       } catch {
-        // A missing local sync marker must never block synchronization.
+        // A missing local sync marker must never block local app usage.
       }
 
-      if (!active) return;
-
-      await runSync();
-
       if (active) {
+        // Ready means the local garden is ready; it does not imply a cloud
+        // request. This avoids automatic retries for unresolved photo conflicts.
         setInitialSyncReady(true);
       }
     })();
@@ -156,46 +157,26 @@ export function useGardenAutoSync({
   }, [
     authLoading,
     gardenLoading,
-    initialSyncReady,
-    runSync,
+    localChangeVersion,
     userId,
   ]);
 
   useEffect(() => {
     if (!canSync || !userId || !initialSyncReady) {
+      previousChangeVersionRef.current = localChangeVersion;
       return;
     }
 
-    // Keep foreground devices reasonably fresh without hammering the API.
-    const intervalId = window.setInterval(() => {
-      if (document.visibilityState === "visible" && navigator.onLine) {
-        void runSync();
-      }
-    }, 15_000);
+    if (previousChangeVersionRef.current === localChangeVersion) {
+      return;
+    }
 
-    const syncWhenVisible = () => {
-      if (document.visibilityState === "visible" && navigator.onLine) {
-        void runSync();
-      }
-    };
-
-    const syncWhenOnline = () => {
-      void runSync();
-    };
-
-    window.addEventListener("focus", syncWhenVisible);
-    document.addEventListener("visibilitychange", syncWhenVisible);
-    window.addEventListener("online", syncWhenOnline);
-
-    return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", syncWhenVisible);
-      document.removeEventListener("visibilitychange", syncWhenVisible);
-      window.removeEventListener("online", syncWhenOnline);
-    };
+    previousChangeVersionRef.current = localChangeVersion;
+    void runSync();
   }, [
     canSync,
     initialSyncReady,
+    localChangeVersion,
     runSync,
     userId,
   ]);
