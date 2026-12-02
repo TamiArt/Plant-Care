@@ -1,6 +1,7 @@
 export type PhotoSyncIssueStatus =
   | "missing_photo_row"
   | "deleted_photo_row"
+  | "missing_photo_blob"
   | "wrong_plant"
   | "duplicate_reference";
 
