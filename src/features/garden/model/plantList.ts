@@ -81,6 +81,24 @@ export function comparePlantsByName(
  * are placed last. Never-watered plants are treated as due today by the
  * watering model and are only a tie-breaker for other due-today plants.
  */
+export function comparePlantsByWatering(
+  first: PlantListItem,
+  second: PlantListItem,
+  now: number = Date.now(),
+): number {
+  const firstDaysUntil = getWateringStatus(first.plant, now).daysUntil;
+  const secondDaysUntil = getWateringStatus(second.plant, now).daysUntil;
+  const byDeadline = firstDaysUntil - secondDaysUntil;
+  if (byDeadline !== 0) return byDeadline;
+
+  const firstWateredAt = getLastWateredAt(first.plant.wateringHistory);
+  const secondWateredAt = getLastWateredAt(second.plant.wateringHistory);
+  if (firstWateredAt === null && secondWateredAt !== null) return -1;
+  if (firstWateredAt !== null && secondWateredAt === null) return 1;
+
+  return comparePlantsByName(first, second);
+}
+
 export function filterAndSortPlants(
   items: PlantListItem[],
   query: string,
@@ -88,23 +106,5 @@ export function filterAndSortPlants(
 ): PlantListItem[] {
   return items
     .filter(item => matchesPlantSearch(item, query))
-    .map(item => ({
-      item,
-      daysUntil: getWateringStatus(item.plant, now).daysUntil,
-      lastWateredAt: getLastWateredAt(item.plant.wateringHistory),
-    }))
-    .sort((first, second) => {
-      const byDeadline = first.daysUntil - second.daysUntil;
-      if (byDeadline !== 0) return byDeadline;
-
-      if (first.lastWateredAt === null && second.lastWateredAt !== null) {
-        return -1;
-      }
-      if (first.lastWateredAt !== null && second.lastWateredAt === null) {
-        return 1;
-      }
-
-      return comparePlantsByName(first.item, second.item);
-    })
-    .map(entry => entry.item);
+    .sort((first, second) => comparePlantsByWatering(first, second, now));
 }
