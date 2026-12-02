@@ -1,6 +1,9 @@
 name: Deploy production Cloudflare Worker
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       confirm_production_deploy:
@@ -19,7 +22,7 @@ concurrency:
 jobs:
   validate:
     name: Validate application and Worker before production deploy
-    if: ${{ inputs.confirm_production_deploy }}
+    if: ${{ github.event_name == 'push' || inputs.confirm_production_deploy }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -89,7 +92,7 @@ jobs:
             process.stdin.on("end", () => {
               let result;
               try { result = JSON.parse(body); } catch { console.error("Health endpoint returned invalid JSON"); process.exit(1); }
-              if (result.ok !== true || result.database !== true || result.workerBuild !== "photo-sync-diagnostics-v1") {
+              if (result.ok !== true || result.database !== true || result.workerBuild !== "cross-device-refresh-v2") {
                 console.error("Production Worker health check failed");
                 process.exit(1);
               }
@@ -99,7 +102,7 @@ jobs:
 
   skipped:
     name: Deployment not confirmed
-    if: ${{ !inputs.confirm_production_deploy }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.confirm_production_deploy }}
     runs-on: ubuntu-latest
     steps:
       - run: echo "Production deployment was not confirmed; no changes were made."
