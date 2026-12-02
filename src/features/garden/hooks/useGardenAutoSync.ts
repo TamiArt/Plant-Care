@@ -30,6 +30,7 @@ function lastSyncMetaKey(userId: string): string {
 
 /**
  * Event-driven sync policy:
+ * - perform one cloud reconciliation after the authenticated local garden is ready;
  * - do not poll, sync on focus, or retry on connectivity events;
  * - synchronize after a successful local garden mutation;
  * - keep manual sync available through syncNow;
