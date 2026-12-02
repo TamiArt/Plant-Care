@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzePhotoSyncState } from "../worker/photos/photoDiagnostics";
+import { analyzePhotoSyncState } from "../worker/photos/photoDiagnostics.ts";
 
 test("reports referenced photos with no metadata row without exposing blob data", () => {
   const result = analyzePhotoSyncState([
@@ -34,8 +34,8 @@ test("recognizes valid, deleted, and wrongly linked photo rows", () => {
       deleted_at: null,
     },
   ], [
-    { id: "valid", plant_id: "plant-1", deleted_at: null, byte_size: 10 },
-    { id: "deleted", plant_id: "plant-1", deleted_at: "2026-01-01", byte_size: 10 },
+    { id: "valid", plant_id: "plant-1", deleted_at: null, byte_size: 10, blob_size: 10 },
+    { id: "deleted", plant_id: "plant-1", deleted_at: "2026-01-01", byte_size: 10, blob_size: 10 },
     { id: "wrong", plant_id: "plant-2", deleted_at: null, byte_size: 10 },
   ]);
 
@@ -72,6 +72,27 @@ test("ignores tombstoned references and soft-deleted plants", () => {
     confirmedReferences: 1,
     issues: [],
   });
+});
+
+test("detects a missing or truncated binary payload without reading the blob", () => {
+  const result = analyzePhotoSyncState([
+    {
+      id: "plant-1",
+      photo_id: "photo-empty",
+      photo_ids: '["photo-empty"]',
+      deleted_photo_ids: "[]",
+      deleted_at: null,
+    },
+  ], [
+    { id: "photo-empty", plant_id: "plant-1", deleted_at: null, byte_size: 10, blob_size: 0 },
+  ]);
+
+  assert.equal(result.confirmedReferences, 0);
+  assert.deepEqual(result.issues, [{
+    plantId: "plant-1",
+    photoId: "photo-empty",
+    status: "missing_photo_blob",
+  }]);
 });
 
 test("flags duplicate active references across plants", () => {
