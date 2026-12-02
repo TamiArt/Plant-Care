@@ -14,11 +14,13 @@ interface StoredPhotoMetadata {
   plant_id: string;
   deleted_at: string | null;
   byte_size: number;
+  blob_size: number | null;
 }
 
 export type PhotoReferenceStatus =
   | "missing_photo_row"
   | "deleted_photo_row"
+  | "missing_photo_blob"
   | "wrong_plant"
   | "duplicate_reference";
 
@@ -88,6 +90,8 @@ export function analyzePhotoSyncState(
         status = "wrong_plant";
       } else if (stored.deleted_at !== null) {
         status = "deleted_photo_row";
+      } else if (stored.blob_size === null || stored.blob_size <= 0 || stored.blob_size !== stored.byte_size) {
+        status = "missing_photo_blob";
       }
 
       if (status) {
@@ -118,7 +122,7 @@ export async function handleGetPhotoSyncDiagnostics(
       ORDER BY id
     `).bind(user.id).all<PlantPhotoReferences>(),
     env.DB.prepare(`
-      SELECT id, plant_id, deleted_at, byte_size
+      SELECT id, plant_id, deleted_at, byte_size, length(photo_blob) AS blob_size
       FROM plant_photos
       WHERE user_id = ?1
       ORDER BY id
