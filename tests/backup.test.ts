@@ -9,12 +9,18 @@ const plant: UserPlant = {
   catalogId: "monstera",
   nickname: "Моя монстера",
   photo: "data:image/png;base64,example",
+  photoId: null,
+  photoIds: [],
+  deletedPhotoIds: [],
   wateringInterval: 7,
   wateringHistory: ["2026-07-20"],
   mistingHistory: ["2026-07-21"],
   fertilizingInterval: 30,
   fertilizingHistory: ["2026-07-01"],
   addedAt: "2026-06-01",
+  createdAt: "2026-06-01T00:00:00.000Z",
+  updatedAt: "2026-07-22T10:00:00.000Z",
+  deletedAt: null,
   location: "home",
   notes: [{ id: "note-1", createdAt: "2026-07-22", content: "Новый лист" }],
   reminders: [{ id: "reminder-1", title: "Пересадить", date: "2026-08-10", done: false }],
@@ -50,6 +56,28 @@ test("migrates a legacy v1 backup without losing plants", () => {
   assert.equal(result.backup?.plants[0].nickname, "Моя монстера");
   assert.equal(result.backup?.settings.lastActiveTab, "home");
   assert.equal(result.backup?.globalNotes, undefined);
+});
+
+test("migrates legacy backup records with stable timestamps and photo metadata defaults", () => {
+  const result = parseBackup({
+    version: 1,
+    plants: [{
+      id: "legacy-plant",
+      nickname: "Старое растение",
+      addedAt: "2025-04-10",
+      location: "home",
+      photo: "data:image/png;base64,legacy",
+    }],
+  });
+
+  const migrated = result.backup?.plants[0];
+  assert.equal(migrated?.photoId, null);
+  assert.deepEqual(migrated?.photoIds, []);
+  assert.deepEqual(migrated?.deletedPhotoIds, []);
+  assert.equal(migrated?.createdAt, "2025-04-10T00:00:00.000Z");
+  assert.equal(migrated?.updatedAt, migrated?.createdAt);
+  assert.equal(migrated?.deletedAt, null);
+  assert.equal((migrated as UserPlant & { photo?: string })?.photo, "data:image/png;base64,legacy");
 });
 
 test("rejects unsupported and damaged backup files", () => {

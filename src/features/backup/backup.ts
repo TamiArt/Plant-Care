@@ -118,10 +118,43 @@ function migratePlant(
     value.location === "outdoor"
       ? "outdoor"
       : "home";
+  const addedAt =
+    typeof value.addedAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.addedAt)
+      ? value.addedAt
+      : new Date().toISOString().slice(0, 10);
+  const createdAt =
+    typeof value.createdAt === "string" && Number.isFinite(Date.parse(value.createdAt))
+      ? value.createdAt
+      : addedAt + "T00:00:00.000Z";
+  const updatedAt =
+    typeof value.updatedAt === "string" && Number.isFinite(Date.parse(value.updatedAt))
+      ? value.updatedAt
+      : createdAt;
+  const deletedAt =
+    typeof value.deletedAt === "string" && Number.isFinite(Date.parse(value.deletedAt))
+      ? value.deletedAt
+      : null;
+  const deletedPhotoIds = [...new Set(stringArray(value.deletedPhotoIds))];
+  const primaryPhotoId =
+    typeof value.photoId === "string" ? value.photoId : null;
+  const photoIds = [...new Set([
+    ...(primaryPhotoId ? [primaryPhotoId] : []),
+    ...stringArray(value.photoIds),
+  ])].filter(id => !deletedPhotoIds.includes(id)).slice(0, 3);
+  const photoId =
+    primaryPhotoId && photoIds.includes(primaryPhotoId)
+      ? primaryPhotoId
+      : photoIds[0] ?? null;
 
   return {
     ...value,
     id: value.id,
+    photoId,
+    photoIds,
+    deletedPhotoIds,
+    createdAt,
+    updatedAt,
+    deletedAt,
     catalogId:
       typeof value.catalogId ===
       "string"
@@ -170,12 +203,7 @@ function migratePlant(
             ),
         }
       : {}),
-    addedAt:
-      typeof value.addedAt === "string"
-        ? value.addedAt
-        : new Date()
-            .toISOString()
-            .slice(0, 10),
+    addedAt,
     location,
     notes:
       Array.isArray(value.notes)
