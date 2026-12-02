@@ -51,6 +51,20 @@ test("a failed local push is retried on focus but not on the background timer", 
   assert.match(source, /setInterval\(refreshIfDue, 60_000\)/);
 });
 
+
+test("local garden ownership is verified before syncing to an account", () => {
+  const source = readFileSync(
+    "src/features/garden/hooks/useGardenAutoSync.ts",
+    "utf8",
+  );
+
+  assert.match(source, /ACCOUNT_OWNER_META_KEY/);
+  assert.match(source, /owner !== userId/);
+  assert.match(source, /setMetaValue\(ACCOUNT_OWNER_META_KEY, userId\)/);
+  assert.match(source, /setAccountMismatch\(true\)/);
+  assert.match(source, /!accountMismatch/);
+});
+
 test("initial authenticated readiness starts exactly one cloud reconciliation per user", () => {
   const source = readFileSync(
     "src/features/garden/hooks/useGardenAutoSync.ts",

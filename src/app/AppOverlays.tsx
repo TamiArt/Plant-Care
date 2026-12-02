@@ -62,6 +62,7 @@ interface AppOverlayProps {
   handleWater: (plantId: string) => Promise<unknown>;
   resolvePlantDisplay: (plant: UserPlant) => PlantDisplay;
   syncNow: () => unknown;
+  accountMismatch: boolean;
 }
 
 export function AppOverlays(props: AppOverlayProps) {
@@ -74,7 +75,7 @@ export function AppOverlays(props: AppOverlayProps) {
     authSheetOpen, setAuthSheetOpen, authNotice, setAuthNotice,
     aiOpen, setAiOpen, aiContext, setAiContext,
     requireAuthForAdd, handleConfirmAdd, handleConfirmCustom,
-    handleWater, resolvePlantDisplay, syncNow,
+    handleWater, resolvePlantDisplay, syncNow, accountMismatch,
   } = props;
 
   return (
@@ -217,6 +218,7 @@ export function AppOverlays(props: AppOverlayProps) {
           settings={{ ...DEFAULT_SETTINGS, lastActiveTab: tab }}
           authUser={auth.user}
           authLoading={auth.isLoading}
+          accountMismatch={accountMismatch}
           syncStatus={garden.syncStatus}
           syncError={garden.syncError}
           lastSyncedAt={garden.lastSyncedAt}

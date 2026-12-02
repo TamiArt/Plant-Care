@@ -25,6 +25,8 @@ export interface UseGardenAutoSyncOptions {
   refreshFromCloud: () => Promise<AutoSyncResult>;
 }
 
+const ACCOUNT_OWNER_META_KEY = "garden:accountOwnerUserId";
+
 function lastSyncMetaKey(userId: string): string {
   return `garden:lastSyncedAt:${userId}`;
 }
@@ -56,6 +58,7 @@ export function useGardenAutoSync({
   const initialSyncStartedForUserRef = useRef<string | null>(null);
   const lastRefreshAttemptAtRef = useRef(0);
   const [readyUserId, setReadyUserId] = useState<string | null>(null);
+  const [accountMismatch, setAccountMismatch] = useState(false);
   const previousChangeVersionRef = useRef(localChangeVersion);
   const [initialSyncReady, setInitialSyncReady] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -63,7 +66,9 @@ export function useGardenAutoSync({
   const canSync = Boolean(
     userId &&
     !authLoading &&
-    !gardenLoading,
+    !gardenLoading &&
+    !accountMismatch &&
+    readyUserId === userId,
   );
 
   const runSync = useCallback(async (): Promise<AutoSyncResult> => {
@@ -154,6 +159,8 @@ export function useGardenAutoSync({
     if (!userId) {
       initializedUserRef.current = null;
       initialSyncStartedForUserRef.current = null;
+      needsPushRef.current = false;
+      setAccountMismatch(false);
       setReadyUserId(null);
       pendingRef.current = false;
       previousChangeVersionRef.current = localChangeVersion;
@@ -170,12 +177,38 @@ export function useGardenAutoSync({
 
     setInitialSyncReady(false);
     setReadyUserId(null);
+    setAccountMismatch(false);
+    needsPushRef.current = false;
     initializedUserRef.current = userId;
     initialSyncStartedForUserRef.current = null;
     previousChangeVersionRef.current = localChangeVersion;
     let active = true;
 
     void (async () => {
+      try {
+        const owner = await getMetaValue<unknown>(ACCOUNT_OWNER_META_KEY);
+
+        if (active && typeof owner === "string" && owner !== userId) {
+          setAccountMismatch(true);
+          setInitialSyncReady(false);
+          setReadyUserId(null);
+          return;
+        }
+
+        if (active && owner !== userId) {
+          await setMetaValue(ACCOUNT_OWNER_META_KEY, userId);
+        }
+      } catch {
+        if (active) {
+          // Fail closed: never upload a local garden if its account ownership
+          // cannot be established reliably.
+          setAccountMismatch(true);
+          setInitialSyncReady(false);
+          setReadyUserId(null);
+        }
+        return;
+      }
+
       try {
         const stored = await getMetaValue<unknown>(
           lastSyncMetaKey(userId),
@@ -312,5 +345,6 @@ export function useGardenAutoSync({
     refreshNow: runRefresh,
     initialSyncReady,
     lastSyncedAt,
+    accountMismatch,
   };
 }
