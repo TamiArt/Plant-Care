@@ -171,12 +171,10 @@ export function SyncStatusCard({
           )}
 
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-            Фотографии пока
-            хранятся только на
-            этом устройстве.
-            Облачное хранение фото
-            подключим следующим
-            этапом.
+            Фотографии хранятся
+            в IndexedDB и отдельно
+            синхронизируются с
+            облачной галереей.
           </p>
         </div>
       </div>
