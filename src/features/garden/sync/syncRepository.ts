@@ -1,3 +1,4 @@
+import { logGardenSync } from "./syncLogger";
 import {
   normalizeSupplementalLight,
 } from "../model/carePreferences";
@@ -308,6 +309,14 @@ async function readError(
 export async function syncPlantsWithCloud(
   localPlants: UserPlant[],
 ): Promise<CloudSyncResult> {
+  const startedAt = Date.now();
+  const requestId = crypto.randomUUID?.() ?? `sync-${startedAt}`;
+  logGardenSync("push.started", {
+    requestId,
+    endpoint: `${API_BASE_URL}/sync/plants`,
+    localPlantCount: localPlants.length,
+    localDeletedPlantCount: localPlants.filter(plant => plant.deletedAt !== null).length,
+  });
   let response: Response | undefined;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -324,6 +333,13 @@ export async function syncPlantsWithCloud(
         }),
       },
     );
+
+    logGardenSync("push.response", {
+      requestId,
+      attempt: attempt + 1,
+      httpStatus: response.status,
+      ok: response.ok,
+    }, response.ok ? "info" : "warn");
 
     if (response.status !== 409 || attempt === 2) {
       break;
@@ -350,11 +366,16 @@ export async function syncPlantsWithCloud(
   }
 
   if (!response || !response.ok) {
-    throw new Error(
-      response
-        ? await readError(response)
-        : "Синхронизация не была выполнена.",
-    );
+    const message = response
+      ? await readError(response)
+      : "Синхронизация не была выполнена.";
+    logGardenSync("push.failed", {
+      requestId,
+      httpStatus: response?.status ?? null,
+      durationMs: Date.now() - startedAt,
+      error: message,
+    }, "error");
+    throw new Error(message);
   }
 
   const data: unknown =
@@ -374,15 +395,16 @@ export async function syncPlantsWithCloud(
     );
   }
 
-  return {
-    plants:
-      data.plants.map(
-        normalizeRemotePlant,
-      ),
-
-    syncedAt:
-      data.syncedAt,
-  };
+  const plants = data.plants.map(normalizeRemotePlant);
+  logGardenSync("push.completed", {
+    requestId,
+    httpStatus: response.status,
+    durationMs: Date.now() - startedAt,
+    submittedPlantCount: localPlants.length,
+    confirmedPlantCount: plants.length,
+    syncedAt: data.syncedAt,
+  });
+  return { plants, syncedAt: data.syncedAt };
 }
 
 /**
@@ -391,6 +413,9 @@ export async function syncPlantsWithCloud(
  * or photo binaries; local edits are merged by the repository afterwards.
  */
 export async function getPlantsFromCloud(): Promise<CloudSyncResult> {
+  const startedAt = Date.now();
+  const requestId = crypto.randomUUID?.() ?? `pull-${startedAt}`;
+  logGardenSync("pull.started", { requestId, endpoint: `${API_BASE_URL}/sync/plants` });
   const response = await fetch(
     `${API_BASE_URL}/sync/plants`,
     {
@@ -402,7 +427,14 @@ export async function getPlantsFromCloud(): Promise<CloudSyncResult> {
   );
 
   if (!response.ok) {
-    throw new Error(await readError(response));
+    const message = await readError(response);
+    logGardenSync("pull.failed", {
+      requestId,
+      httpStatus: response.status,
+      durationMs: Date.now() - startedAt,
+      error: message,
+    }, "error");
+    throw new Error(message);
   }
 
   const data: unknown = await response.json();
@@ -414,8 +446,14 @@ export async function getPlantsFromCloud(): Promise<CloudSyncResult> {
     throw new Error("Сервер вернул некорректный снимок сада.");
   }
 
-  return {
-    plants: data.plants.map(normalizeRemotePlant),
+  const plants = data.plants.map(normalizeRemotePlant);
+  logGardenSync("pull.completed", {
+    requestId,
+    httpStatus: response.status,
+    durationMs: Date.now() - startedAt,
+    remotePlantCount: plants.length,
+    remoteDeletedPlantCount: plants.filter(plant => plant.deletedAt !== null).length,
     syncedAt: data.syncedAt,
-  };
+  });
+  return { plants, syncedAt: data.syncedAt };
 }
