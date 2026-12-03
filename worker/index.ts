@@ -213,6 +213,7 @@ export default {
           ok: true,
           database: true,
           schemaReady: schema.ready,
+          missingTables: schema.missingTables,
           missingColumns: schema.missingColumns,
           missingTriggers: schema.missingTriggers,
           unsafeTriggers: schema.unsafeTriggers,
