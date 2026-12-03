@@ -147,7 +147,11 @@ export function useGardenAutoSync({
       runningRef.current = false;
     }
   }, [
+    accountMismatch,
+    authLoading,
     canSync,
+    gardenLoading,
+    readyUserId,
     syncWithCloud,
     userId,
   ]);
@@ -198,7 +202,7 @@ export function useGardenAutoSync({
         void runSync();
       }
     }
-  }, [canSync, refreshFromCloud, runSync, userId]);
+  }, [accountMismatch, authLoading, canSync, gardenLoading, readyUserId, refreshFromCloud, runSync, userId]);
 
   useEffect(() => {
     if (authLoading || gardenLoading) {
