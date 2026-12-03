@@ -19,6 +19,8 @@ import type {
 const API_BASE_URL =
   "/api";
 
+let previousCloudSnapshotSignature: string | null = null;
+
 export interface CloudSyncResult {
   plants: UserPlant[];
   syncedAt: string;
@@ -409,6 +411,10 @@ export async function syncPlantsWithCloud(
     durationMs: Date.now() - startedAt,
     submittedPlantCount: localPlants.length,
     confirmedPlantCount: plants.length,
+    confirmedLatestPlantUpdatedAt: plants.reduce<string | null>(
+      (latest, plant) => !latest || plant.updatedAt > latest ? plant.updatedAt : latest,
+      null,
+    ),
     syncedAt: data.syncedAt,
   });
   return { plants, syncedAt: data.syncedAt };
@@ -464,12 +470,24 @@ export async function getPlantsFromCloud(): Promise<CloudSyncResult> {
   }
 
   const plants = data.plants.map(normalizeRemotePlant);
+  const signature = plants
+    .map(plant => `${plant.id}:${plant.updatedAt}:${plant.deletedAt ?? ""}`)
+    .sort()
+    .join("|");
+  const snapshotChanged = previousCloudSnapshotSignature !== null &&
+    previousCloudSnapshotSignature !== signature;
+  previousCloudSnapshotSignature = signature;
   logGardenSync("pull.completed", {
     requestId,
     httpStatus: response.status,
     durationMs: Date.now() - startedAt,
     remotePlantCount: plants.length,
     remoteDeletedPlantCount: plants.filter(plant => plant.deletedAt !== null).length,
+    remoteLatestPlantUpdatedAt: plants.reduce<string | null>(
+      (latest, plant) => !latest || plant.updatedAt > latest ? plant.updatedAt : latest,
+      null,
+    ),
+    remoteSnapshotChangedSincePreviousPull: snapshotChanged,
     syncedAt: data.syncedAt,
   });
   return { plants, syncedAt: data.syncedAt };
