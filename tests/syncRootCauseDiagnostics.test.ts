@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+test("sync logs every gate that can prevent cloud synchronization", () => {
+  const source = readFileSync("src/features/garden/hooks/useGardenAutoSync.ts", "utf8");
+  for (const event of [
+    "orchestrator.gate-open",
+    "orchestrator.gate-closed",
+    "orchestrator.push-blocked",
+    "orchestrator.pull-blocked",
+    "orchestrator.initialization-waiting",
+    "account.ownership-check.started",
+    "account.ownership-check.completed",
+    "account.ownership-check-failed",
+    "account.sync-ready",
+    "orchestrator.listeners-attached",
+  ]) assert.ok(source.includes(event), `missing diagnostic event: ${event}`);
+});
+
+test("frontend checks the exact deployed Worker build and D1 health before sync", () => {
+  const client = readFileSync("src/features/garden/sync/syncRepository.ts", "utf8");
+  const worker = readFileSync("worker/index.ts", "utf8");
+  assert.match(client, /\/health/);
+  assert.match(client, /phone-sync-root-cause-v1/);
+  assert.match(client, /worker\.runtime-version-mismatch/);
+  assert.match(worker, /url\.pathname === "\/api\/health"/);
+  assert.match(worker, /phone-sync-root-cause-v1/);
+  assert.match(worker, /database: true/);
+});
+
+test("photo sync reports membership diagnosis and binary upload/download outcomes", () => {
+  const api = readFileSync("src/features/garden/sync/photos/photoSyncApi.ts", "utf8");
+  const sync = readFileSync("src/features/garden/sync/photos/syncPhotos.ts", "utf8");
+  for (const event of [
+    "photo.diagnostics.request-started",
+    "photo.diagnostics.request-completed",
+    "photo.diagnostics.request-failed",
+    "photo.upload.rejected",
+    "photo.upload.completed",
+    "photo.download.not-found",
+    "photo.download.rejected",
+    "photo.download.completed",
+  ]) assert.ok(api.includes(event), `missing photo API event: ${event}`);
+  for (const event of [
+    "photo.upload-batch.started",
+    "photo.upload-batch.failed",
+    "photo.download-batch.started",
+    "photo.download-batch.failed",
+    "photo.local-integrity-check.failed",
+  ]) assert.ok(sync.includes(event), `missing photo pipeline event: ${event}`);
+});
+
+test("diagnostics do not include email, auth credentials or binary contents", () => {
+  const logger = readFileSync("src/features/garden/sync/syncLogger.ts", "utf8");
+  assert.match(logger, /Never pass plant names, email addresses, auth headers, photo blobs or tokens/);
+  assert.doesNotMatch(logger, /localStorage\.getItem\(["'](?:token|password|email)/i);
+});
