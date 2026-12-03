@@ -41,3 +41,10 @@ test("keeps normalized gallery within three photos when primary is missing from 
   assert.ok(result.photoIds.includes("photo-primary"));
   assert.equal(result.photoId, "photo-primary");
 });
+
+test("accepts legacy non-UUID plant IDs used by existing local gardens", () => {
+  const legacyId = "ge4kc4smikwms9cyk8l";
+  const result = normalizeSyncPlant(plant({ id: legacyId }));
+
+  assert.equal(result.id, legacyId);
+});

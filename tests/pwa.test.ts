@@ -40,3 +40,19 @@ test("manifest references the generated install icons", () => {
   assert.ok(sources.includes("/icons/icon-192.png"));
   assert.ok(sources.includes("/icons/icon-512.png"));
 });
+
+test("installed PWA checks for a new worker on launch and when returning to the app", () => {
+  const source = readFileSync("src/features/pwa/hooks/usePwa.ts", "utf8");
+
+  assert.match(source, /register\("\/sw\.js", \{ scope: "\/", updateViaCache: "none" \}\)/);
+  assert.match(source, /currentRegistration\.update\(\)/);
+  assert.match(source, /document\.addEventListener\("visibilitychange", onVisibilityChange\)/);
+  assert.match(source, /window\.addEventListener\("focus", onFocus\)/);
+  assert.match(source, /UPDATE_CHECK_INTERVAL_MS/);
+});
+
+test("service worker cache version changes with the PWA shell update", () => {
+  const source = readFileSync("public/sw.js", "utf8");
+  assert.match(source, /const CACHE_VERSION = "plantcare-v3"/);
+  assert.match(source, /fetch\(event\.request, \{ cache: "no-store" \}\)/);
+});
