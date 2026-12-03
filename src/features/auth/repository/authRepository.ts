@@ -187,7 +187,6 @@ export async function getCurrentSession():
     sessionPresent: Boolean(data?.session),
     failed: Boolean(error),
     errorStatus: typeof error?.status === "number" ? error.status : null,
-    errorCode: typeof error?.code === "string" ? error.code : null,
   }, error ? "error" : data?.user && data?.session ? "info" : "warn");
 
   if (error) {
