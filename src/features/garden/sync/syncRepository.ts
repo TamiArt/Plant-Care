@@ -46,6 +46,12 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       const missingColumns = Array.isArray(record.missingColumns)
         ? record.missingColumns.filter((item): item is string => typeof item === "string")
         : [];
+      const missingTriggers = Array.isArray(record.missingTriggers)
+        ? record.missingTriggers.filter((item): item is string => typeof item === "string")
+        : [];
+      const unsafeTriggers = Array.isArray(record.unsafeTriggers)
+        ? record.unsafeTriggers.filter((item): item is string => typeof item === "string")
+        : [];
       const healthy = response.ok &&
         record.ok === true &&
         record.database === true &&
@@ -59,6 +65,10 @@ async function probeWorkerRuntime(force = false): Promise<void> {
         schemaReady,
         missingColumnCount: missingColumns.length,
         missingColumns: missingColumns.join(",") || null,
+        missingTriggerCount: missingTriggers.length,
+        missingTriggers: missingTriggers.join(",") || null,
+        unsafeTriggerCount: unsafeTriggers.length,
+        unsafeTriggers: unsafeTriggers.join(",") || null,
         workerBuild,
         expectedBuild,
         buildMatches: workerBuild === expectedBuild,
@@ -83,12 +93,21 @@ async function probeWorkerRuntime(force = false): Promise<void> {
           schemaReady,
           missingColumnCount: missingColumns.length,
           missingColumns: missingColumns.join(",") || null,
+          missingTriggerCount: missingTriggers.length,
+          missingTriggers: missingTriggers.join(",") || null,
+          unsafeTriggerCount: unsafeTriggers.length,
+          unsafeTriggers: unsafeTriggers.join(",") || null,
         }, "error");
 
         if (reason === "database-schema-incomplete") {
+          const schemaProblems = [
+            ...missingColumns.map(column => `поле ${column}`),
+            ...missingTriggers.map(trigger => `отсутствует trigger ${trigger}`),
+            ...unsafeTriggers.map(trigger => `небезопасный старый trigger ${trigger}`),
+          ];
           throw new Error(
-            missingColumns.length
-              ? `Облачная база PlantCare не обновлена: отсутствуют поля ${missingColumns.join(", ")}. Синхронизация приостановлена; локальные данные не отправлялись.`
+            schemaProblems.length
+              ? `Облачная база PlantCare не обновлена: ${schemaProblems.join("; ")}. Синхронизация приостановлена; локальные данные не отправлялись.`
               : "Облачная база PlantCare не прошла проверку структуры. Синхронизация приостановлена; локальные данные не отправлялись.",
           );
         }
