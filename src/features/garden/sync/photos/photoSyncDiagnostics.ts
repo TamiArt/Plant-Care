@@ -43,6 +43,7 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
   if (!response.ok) {
     let message = `HTTP ${response.status}`;
     let code: string | null = null;
+    let missingTables: string[] = [];
     let missingColumns: string[] = [];
     let missingTriggers: string[] = [];
     let unsafeTriggers: string[] = [];
@@ -51,6 +52,9 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
       if (typeof body === "object" && body !== null) {
         if ("error" in body && typeof body.error === "string") message = body.error;
         if ("code" in body && typeof body.code === "string") code = body.code;
+        if ("missingTables" in body && Array.isArray(body.missingTables)) {
+          missingTables = body.missingTables.filter((item): item is string => typeof item === "string");
+        }
         if ("missingColumns" in body && Array.isArray(body.missingColumns)) {
           missingColumns = body.missingColumns.filter((item): item is string => typeof item === "string");
         }
@@ -67,6 +71,8 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
     logGardenSync("photo.full-diagnostics.request-failed", {
       httpStatus: response.status,
       code,
+      missingTableCount: missingTables.length,
+      missingTables: missingTables.join(",") || null,
       missingColumnCount: missingColumns.length,
       missingColumns: missingColumns.join(",") || null,
       missingTriggerCount: missingTriggers.length,
@@ -78,6 +84,7 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
     }, "error");
     if (code === "schema_migration_required") {
       const schemaProblems = [
+        ...missingTables.map(table => `таблица ${table}`),
         ...missingColumns.map(column => `поле ${column}`),
         ...missingTriggers.map(trigger => `отсутствует trigger ${trigger}`),
         ...unsafeTriggers.map(trigger => `устаревший trigger ${trigger}`),
