@@ -5,11 +5,11 @@ PlantCare has two independent production deployments:
 - Vercel serves the frontend.
 - Cloudflare Worker `plantcare-api` serves authentication, plant sync and photo APIs and is backed by the production D1 database.
 
-A successful Vercel deployment does not deploy the Worker. The repository workflow now deploys the Worker automatically after changes are merged into `main`, provided the two Cloudflare GitHub secrets below are configured. If they are absent, the Worker deployment job fails visibly rather than silently leaving the API on an older build.
+A successful Vercel deployment does not deploy the Worker. The repository workflow now deploys the Worker automatically after changes are merged into `main`, provided the two Cloudflare GitHub secrets below are configured. If they are absent, application validation still completes. The Worker deployment job reports the missing credential explicitly and does not modify production; it must not be reported as a successful deployment.
 
 ## One-time GitHub configuration
 
-Add these GitHub Actions secrets to the repository or to the `production` environment:
+Only the production deployment job needs Cloudflare credentials. The validation job runs tests, type checks, build, and local Worker checks without Cloudflare credentials. Add these GitHub Actions secrets to the `production` environment (or repository secrets if that is the existing setup):
 
 - `CLOUDFLARE_API_TOKEN` — a Cloudflare API token with permission to edit Workers Scripts for the PlantCare account.
 - `CLOUDFLARE_ACCOUNT_ID` — the Cloudflare account ID that owns the Worker.
