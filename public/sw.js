@@ -1,4 +1,6 @@
-const CACHE_VERSION = "plantcare-v3";
+const CACHE_VERSION = "plantcare-v4";
+
+console.info("[PlantCare PWA] Service worker script evaluated", { cacheVersion: CACHE_VERSION });
 
 const APP_SHELL = [
   "/",
@@ -9,6 +11,7 @@ const APP_SHELL = [
 ];
 
 self.addEventListener("install", event => {
+  console.info("[PlantCare PWA] Installing service worker", { cacheVersion: CACHE_VERSION });
   event.waitUntil(
     caches.open(CACHE_VERSION).then(cache => cache.addAll(APP_SHELL))
   );
@@ -16,11 +19,13 @@ self.addEventListener("install", event => {
 
 self.addEventListener("message", event => {
   if (event.data?.type === "SKIP_WAITING") {
+    console.info("[PlantCare PWA] SKIP_WAITING received");
     self.skipWaiting();
   }
 });
 
 self.addEventListener("activate", event => {
+  console.info("[PlantCare PWA] Activating service worker", { cacheVersion: CACHE_VERSION });
   event.waitUntil(
     Promise.all([
       caches.keys().then(keys =>

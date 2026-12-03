@@ -1,3 +1,4 @@
+import { logGardenSync } from "../../garden/sync/syncLogger";
 import { useCallback, useEffect, useState } from "react";
 
 interface InstallPromptEvent extends Event {
@@ -15,6 +16,7 @@ export function usePwa() {
   );
   const [offlineReady, setOfflineReady] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [isApplyingUpdate, setIsApplyingUpdate] = useState(false);
   const [registration, setRegistration] = useState<ServiceWorkerRegistration | null>(null);
 
   useEffect(() => {
@@ -46,10 +48,17 @@ export function usePwa() {
       if (!active || !currentRegistration || document.visibilityState !== "visible") return;
       try {
         await currentRegistration.update();
-        if (active && currentRegistration.waiting) setUpdateAvailable(true);
+        const waiting = Boolean(currentRegistration.waiting);
+        logGardenSync("pwa.update-check.completed", {
+          waitingWorkerAvailable: waiting,
+          controllerAvailable: Boolean(navigator.serviceWorker.controller),
+        });
+        if (active && waiting) setUpdateAvailable(true);
       } catch (error) {
         // A transient network failure must not affect local plant data or app startup.
-        console.info("PlantCare update check deferred", error);
+        logGardenSync("pwa.update-check.failed", {
+          error: error instanceof Error ? error.message : "unknown",
+        }, "warn");
       }
     };
 
@@ -103,7 +112,9 @@ export function usePwa() {
           window.addEventListener("focus", onFocus);
         })
         .catch(error => {
-          console.warn("Service worker registration failed", error);
+          logGardenSync("pwa.service-worker-registration-failed", {
+            error: error instanceof Error ? error.message : "unknown",
+          }, "error");
         });
     }
 
@@ -137,25 +148,67 @@ export function usePwa() {
     setInstallPrompt(null);
   }, []);
 
-  const applyUpdate = useCallback(() => {
-    const waitingWorker = registration?.waiting;
-    if (!waitingWorker) {
-      void registration?.update().then(() => {
-        if (registration?.waiting) setUpdateAvailable(true);
-      });
+  const applyUpdate = useCallback(async () => {
+    if (!registration) {
+      logGardenSync("pwa.update.apply-blocked", { reason: "registration-unavailable" }, "error");
+      setIsApplyingUpdate(false);
       return;
     }
 
-    let reloaded = false;
+    if (isApplyingUpdate) return;
+    setIsApplyingUpdate(true);
+    logGardenSync("pwa.update.apply-requested", {
+      waitingWorkerAvailable: Boolean(registration.waiting),
+      installingWorkerState: registration.installing?.state ?? null,
+    });
+
+    if (!registration.waiting) {
+      try {
+        await registration.update();
+      } catch (error) {
+        logGardenSync("pwa.update.refresh-failed", {
+          error: error instanceof Error ? error.message : "unknown",
+        }, "error");
+        setIsApplyingUpdate(false);
+        return;
+      }
+    }
+
+    const waitingWorker = registration.waiting;
+    if (!waitingWorker) {
+      logGardenSync("pwa.update.apply-blocked", {
+        reason: "no-waiting-worker-after-update-check",
+        installingWorkerState: registration.installing?.state ?? null,
+      }, "warn");
+      setUpdateAvailable(false);
+      setIsApplyingUpdate(false);
+      return;
+    }
+
+    let controllerChanged = false;
     const onControllerChange = () => {
-      if (reloaded) return;
-      reloaded = true;
+      controllerChanged = true;
+      logGardenSync("pwa.update.controller-changed", { action: "reload" });
       window.location.reload();
     };
 
     navigator.serviceWorker.addEventListener("controllerchange", onControllerChange, { once: true });
+    waitingWorker.addEventListener("statechange", () => {
+      logGardenSync("pwa.update.worker-state", { state: waitingWorker.state });
+    });
+    logGardenSync("pwa.update.skip-waiting-sent", { workerState: waitingWorker.state });
     waitingWorker.postMessage({ type: "SKIP_WAITING" });
-  }, [registration]);
+
+    window.setTimeout(() => {
+      if (!controllerChanged) {
+        setIsApplyingUpdate(false);
+        logGardenSync("pwa.update.controller-change-timeout", {
+          workerState: waitingWorker.state,
+          controllerAvailable: Boolean(navigator.serviceWorker.controller),
+        }, "error");
+      }
+    }, 15_000);
+  }, [isApplyingUpdate, registration]);
 
   return {
     canInstall: Boolean(installPrompt),
@@ -164,6 +217,7 @@ export function usePwa() {
     isOnline,
     offlineReady,
     updateAvailable,
+    isApplyingUpdate,
     applyUpdate,
   };
 }

@@ -1,3 +1,4 @@
+import { logGardenSync } from "../sync/syncLogger";
 import {
   useCallback,
   useEffect,
@@ -43,7 +44,10 @@ export type {
 import {
   syncGarden,
 } from "../sync/syncGarden";
-import { getPlantsFromCloud } from "../sync/syncRepository";
+import {
+  getPlantsFromCloud,
+  mergeCloudSnapshotWithLocalRecords,
+} from "../sync/syncRepository";
 import { downloadMissingPhotos } from "../sync/photos/syncPhotos";
 
 function todayStr(): string {
@@ -465,6 +469,7 @@ export function useGarden() {
           const localRecords =
             await getAllPlantRecords();
 
+          logGardenSync("garden.push.snapshot-loaded", { localPlantCount: localRecords.length });
           const result =
             await syncGarden(
               localRecords,
@@ -486,6 +491,11 @@ export function useGarden() {
             ),
           );
 
+          logGardenSync("garden.push.persisted", {
+            confirmedPlantCount: persistedPlants.length,
+            visiblePlantCount: persistedPlants.filter(plant => plant.deletedAt === null).length,
+            syncedAt: result.syncedAt,
+          });
           setLastSyncedAt(
             result.syncedAt,
           );
@@ -506,6 +516,7 @@ export function useGarden() {
               error,
             );
 
+          logGardenSync("garden.push.apply-failed", { error: message }, "error");
           setSyncStatus(
             "error",
           );
@@ -540,13 +551,32 @@ export function useGarden() {
 
       try {
         const remote = await getPlantsFromCloud();
-        const persistedPlants = await replaceAllPlantRecords(remote.plants);
+        logGardenSync("garden.pull.snapshot-received", { remotePlantCount: remote.plants.length });
+        // Re-read IndexedDB after the network request: local edits may have
+        // happened while GET was in flight. Never replace that newer state
+        // with a stale snapshot from another device.
+        const latestLocalRecords = await getAllPlantRecords();
+        const reconciledPlants = mergeCloudSnapshotWithLocalRecords(
+          remote.plants,
+          latestLocalRecords,
+        );
+        logGardenSync("garden.pull.reconciled", {
+          latestLocalPlantCount: latestLocalRecords.length,
+          reconciledPlantCount: reconciledPlants.length,
+          localOnlyPlantCount: reconciledPlants.filter(plant => !remote.plants.some(remotePlant => remotePlant.id === plant.id)).length,
+        });
+        const persistedPlants = await replaceAllPlantRecords(reconciledPlants);
 
         setPlants(
           persistedPlants.filter(plant => plant.deletedAt === null),
         );
 
+        logGardenSync("garden.pull.records-persisted", {
+          persistedPlantCount: persistedPlants.length,
+          visiblePlantCount: persistedPlants.filter(plant => plant.deletedAt === null).length,
+        });
         await downloadMissingPhotos(persistedPlants);
+        logGardenSync("garden.pull.photos-download-completed");
 
         setLastSyncedAt(remote.syncedAt);
         setSyncStatus("synced");
@@ -554,6 +584,7 @@ export function useGarden() {
         return { ok: true, syncedAt: remote.syncedAt };
       } catch (error) {
         const message = errorMessage(error);
+        logGardenSync("garden.pull.apply-failed", { error: message }, "error");
         setSyncStatus("error");
         setSyncError(message);
         return { ok: false, error: message };
