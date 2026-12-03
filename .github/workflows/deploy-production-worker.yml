@@ -1,9 +1,9 @@
 name: Deploy production Cloudflare Worker
 
+# Production Worker deployments are intentionally manual, matching the existing
+# Wrangler-based deployment shown in the Cloudflare dashboard. Routine pushes
+# must never attempt a production deployment or require Cloudflare credentials.
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       confirm_production_deploy:
@@ -22,85 +22,98 @@ concurrency:
 jobs:
   validate:
     name: Validate application and Worker before production deploy
-    if: ${{ github.event_name == 'push' || inputs.confirm_production_deploy }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests, type checks, and production build
+        run: npm run check
+
+  deploy:
+    name: Deploy production Worker
+    needs: validate
+    # Always start this job so a failed validation is reported as an explicit
+    # deployment block rather than GitHub marking the whole job as Skipped.
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      VALIDATION_RESULT: ${{ needs.validate.result }}
+      CONFIRM_PRODUCTION_DEPLOY: ${{ inputs.confirm_production_deploy }}
     steps:
       - name: Check out main
+        id: checkout
+        if: ${{ always() }}
         uses: actions/checkout@v4
         with:
           ref: main
 
       - name: Set up Node.js
+        id: setup-node
+        if: ${{ always() }}
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run tests and production build
-        run: npm run check
-
-      - name: Require Cloudflare credentials for Worker validation
+      - name: Guard, deploy, and verify production Worker
+        id: rollout
+        if: ${{ always() }}
         shell: bash
         run: |
           set -euo pipefail
+
+          # Manual dispatch is deliberately non-deploying unless explicitly confirmed.
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$CONFIRM_PRODUCTION_DEPLOY" != "true" ]]; then
+            echo "Production deployment was not confirmed. Validation completed; no production changes were made."
+            echo "No deployment was requested." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [[ "${{ steps.checkout.outcome }}" != "success" ]]; then
+            echo "::error title=Deployment blocked::Could not check out the main branch."
+            exit 1
+          fi
+          if [[ "${{ steps.setup-node.outcome }}" != "success" ]]; then
+            echo "::error title=Deployment blocked::Node.js setup failed."
+            exit 1
+          fi
+          if [[ "$VALIDATION_RESULT" != "success" ]]; then
+            echo "::error title=Deployment blocked::The validation job did not succeed (result: $VALIDATION_RESULT). See the validation job for the original failure."
+            exit 1
+          fi
+
           if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
-            echo "::error title=Missing Cloudflare secret::Add CLOUDFLARE_API_TOKEN to the GitHub Actions secrets available to the production environment."
+            echo "::error title=Missing Cloudflare secret::Add CLOUDFLARE_API_TOKEN to Settings > Environments > production > Environment secrets."
+            echo "Required action: add CLOUDFLARE_API_TOKEN to the production Environment secrets, then rerun this workflow."
             exit 1
           fi
           if [[ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]]; then
-            echo "::error title=Missing Cloudflare secret::Add CLOUDFLARE_ACCOUNT_ID to the GitHub Actions secrets available to the production environment."
+            echo "::error title=Missing Cloudflare secret::Add CLOUDFLARE_ACCOUNT_ID to Settings > Environments > production > Environment secrets."
+            echo "Required action: add CLOUDFLARE_ACCOUNT_ID to the production Environment secrets, then rerun this workflow."
             exit 1
           fi
 
-      - name: Validate production Worker configuration
-        run: npx wrangler deploy --dry-run --config worker/wrangler.toml
+          npm ci
+          npx wrangler deploy --dry-run --config worker/wrangler.toml
+          npx wrangler deploy --config worker/wrangler.toml
 
-  deploy:
-    name: Deploy production Worker
-    needs: validate
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: production
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-    steps:
-      - name: Check out main
-        uses: actions/checkout@v4
-        with:
-          ref: main
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Require Cloudflare credentials
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN is not configured."; exit 1; }
-          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::CLOUDFLARE_ACCOUNT_ID is not configured."; exit 1; }
-
-      - name: Deploy production Worker
-        run: npx wrangler deploy --config worker/wrangler.toml
-
-      - name: Verify production Worker and D1 health
-        shell: bash
-        run: |
-          set -euo pipefail
           response="$(curl --fail --silent --show-error https://plantcare-api.plantcare-tami.workers.dev/health)"
           printf '%s' "$response" | node -e '
             let body = "";
@@ -108,7 +121,10 @@ jobs:
             process.stdin.on("data", chunk => body += chunk);
             process.stdin.on("end", () => {
               let result;
-              try { result = JSON.parse(body); } catch { console.error("Health endpoint returned invalid JSON"); process.exit(1); }
+              try { result = JSON.parse(body); } catch {
+                console.error("Health endpoint returned invalid JSON");
+                process.exit(1);
+              }
               if (result.ok !== true || result.database !== true || result.workerBuild !== "cross-device-refresh-v2") {
                 console.error("Production Worker health check failed");
                 process.exit(1);
@@ -117,9 +133,4 @@ jobs:
             });
           '
 
-  skipped:
-    name: Deployment not confirmed
-    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.confirm_production_deploy }}
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "Production deployment was not confirmed; no changes were made."
+          echo "Production Worker deployment and health verification succeeded." >> "$GITHUB_STEP_SUMMARY"

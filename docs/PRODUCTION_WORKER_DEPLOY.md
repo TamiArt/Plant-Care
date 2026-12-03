@@ -3,30 +3,34 @@
 PlantCare has two independent production deployments:
 
 - Vercel serves the frontend.
-- Cloudflare Worker `plantcare-api` serves authentication, plant sync and photo APIs and is backed by the production D1 database.
+- Cloudflare Worker `plantcare-api` serves authentication, plant sync and photo APIs and is backed by the existing production D1 database `plantcare-db`.
 
-A successful Vercel deployment does not deploy the Worker. The repository workflow now deploys the Worker automatically after changes are merged into `main`, provided the two Cloudflare GitHub secrets below are configured. If they are absent, the Worker deployment job fails visibly rather than silently leaving the API on an older build.
+The Cloudflare dashboard currently shows Wrangler-based manual deployments. To preserve that established process and avoid introducing a new credential requirement, routine GitHub pushes do **not** deploy the production Worker. The regular CI workflow validates the application independently.
 
-## One-time GitHub configuration
+## Routine development
 
-Add these GitHub Actions secrets to the repository or to the `production` environment:
+1. Push or merge code as usual.
+2. GitHub CI runs tests, type checks and the production frontend build.
+3. The production Worker is left untouched. No Cloudflare API token is required for routine CI or Vercel frontend deployment.
+
+## Intentional Worker deployment
+
+The **Deploy production Cloudflare Worker** workflow is available through GitHub Actions → Deploy production Cloudflare Worker → Run workflow. It requires explicit confirmation and Cloudflare credentials:
 
 - `CLOUDFLARE_API_TOKEN` — a Cloudflare API token with permission to edit Workers Scripts for the PlantCare account.
 - `CLOUDFLARE_ACCOUNT_ID` — the Cloudflare account ID that owns the Worker.
 
-Do not put `BETTER_AUTH_SECRET` in GitHub or rotate it as part of a routine Worker deployment. The existing Worker secret remains configured in Cloudflare.
+These credentials are only needed if you choose GitHub Actions as the deployment mechanism. They are not needed by the running Worker, the mobile app, D1 binding, or routine CI. Do not add credentials merely to make routine CI green.
 
-## Deploy
+If no credentials are configured, do not run the manual deployment workflow. Continue using the existing Cloudflare Wrangler deployment process from the Cloudflare account that owns `plantcare-api`.
 
-1. Merge the reviewed changes into `main`.
-2. The **Deploy production Cloudflare Worker** workflow starts automatically after the merge and validates tests, production build and Wrangler dry-run before deployment.
-3. Wait for the production `/health` check to confirm the expected Worker build marker.
-4. For an intentional manual redeploy, open GitHub Actions → **Deploy production Cloudflare Worker** → **Run workflow** and explicitly enable `confirm_production_deploy`.
+## Data safety
 
-The workflow deploys only the Worker code from `main`. It does not apply D1 migrations or modify photo rows. If a future change needs a schema migration, it must include a separately reviewed, explicitly ordered migration step and a backup/rollback plan before production rollout.
+The Worker configuration binds `DB` to the existing D1 database `plantcare-db`. The deployment workflow runs Wrangler deploy only; it does not apply D1 migrations or modify plant, photo, or account records. Any future schema migration must be separately reviewed and include a backup/rollback plan.
 
 ## Verification
 
-The workflow checks `https://plantcare-api.plantcare-tami.workers.dev/health` and requires `ok`, `database` and the expected `workerBuild` marker (`cross-device-refresh-v2`) to match. This verifies that the new Worker code, not merely an older healthy Worker, is serving requests.
+After an intentional deployment, verify the Worker health endpoint:
+`https://plantcare-api.plantcare-tami.workers.dev/health`.
 
-After a successful deployment, the frontend's authenticated **Мои данные → Проверить связи фотографий** action can inspect the signed-in account's active photo references. The diagnostics are read-only and do not repair, delete or reassign photos.
+A successful Vercel deployment alone does not confirm that the Worker was deployed. Routine pushes intentionally leave the production Worker unchanged.
