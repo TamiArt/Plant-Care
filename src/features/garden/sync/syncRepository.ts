@@ -43,6 +43,9 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       const workerBuild = typeof record.workerBuild === "string" ? record.workerBuild : null;
       const expectedBuild = "phone-sync-schema-health-v2";
       const schemaReady = record.schemaReady === true;
+      const missingTables = Array.isArray(record.missingTables)
+        ? record.missingTables.filter((item): item is string => typeof item === "string")
+        : [];
       const missingColumns = Array.isArray(record.missingColumns)
         ? record.missingColumns.filter((item): item is string => typeof item === "string")
         : [];
@@ -63,6 +66,8 @@ async function probeWorkerRuntime(force = false): Promise<void> {
         ok: response.ok && record.ok === true,
         databaseAvailable: record.database === true,
         schemaReady,
+        missingTableCount: missingTables.length,
+        missingTables: missingTables.join(",") || null,
         missingColumnCount: missingColumns.length,
         missingColumns: missingColumns.join(",") || null,
         missingTriggerCount: missingTriggers.length,
@@ -91,6 +96,8 @@ async function probeWorkerRuntime(force = false): Promise<void> {
           workerBuild,
           expectedBuild,
           schemaReady,
+          missingTableCount: missingTables.length,
+          missingTables: missingTables.join(",") || null,
           missingColumnCount: missingColumns.length,
           missingColumns: missingColumns.join(",") || null,
           missingTriggerCount: missingTriggers.length,
@@ -101,6 +108,7 @@ async function probeWorkerRuntime(force = false): Promise<void> {
 
         if (reason === "database-schema-incomplete") {
           const schemaProblems = [
+            ...missingTables.map(table => `таблица ${table}`),
             ...missingColumns.map(column => `поле ${column}`),
             ...missingTriggers.map(trigger => `отсутствует trigger ${trigger}`),
             ...unsafeTriggers.map(trigger => `небезопасный старый trigger ${trigger}`),
