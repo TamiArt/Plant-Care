@@ -14,6 +14,14 @@ export const REQUIRED_D1_COLUMNS = {
   ],
 } as const;
 
+export const REQUIRED_D1_TRIGGERS = {
+  plants: ["mark_removed_plant_photos"],
+} as const;
+
+export const FORBIDDEN_D1_TRIGGERS = {
+  plants: ["cleanup_removed_plant_photos", "cleanup_replaced_plant_photo"],
+} as const;
+
 export type D1SchemaColumns = Record<string, readonly string[]>;
 
 export function findMissingD1Columns(
@@ -34,16 +42,41 @@ export function findMissingD1Columns(
  * This catches a Worker deployment whose matching D1 migrations were not
  * applied before any sync request can write to the database.
  */
+export function findD1TriggerIssues(actual: readonly string[]): {
+  missingTriggers: string[];
+  unsafeTriggers: string[];
+} {
+  const actualTriggers = new Set(actual);
+  const missingTriggers = Object.values(REQUIRED_D1_TRIGGERS).flat()
+    .filter(name => !actualTriggers.has(name));
+  const unsafeTriggers = Object.values(FORBIDDEN_D1_TRIGGERS).flat()
+    .filter(name => actualTriggers.has(name));
+  return { missingTriggers, unsafeTriggers };
+}
+
 export async function inspectD1Schema(db: D1Database): Promise<{
   ready: boolean;
   missingColumns: string[];
+  missingTriggers: string[];
+  unsafeTriggers: string[];
 }> {
   const tables = Object.keys(REQUIRED_D1_COLUMNS);
-  const entries = await Promise.all(tables.map(async table => {
-    const result = await db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all<{ name: string }>();
-    return [table, result.results.map(column => column.name)] as const;
-  }));
+  const [entries, triggerResult] = await Promise.all([
+    Promise.all(tables.map(async table => {
+      const result = await db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all<{ name: string }>();
+      return [table, result.results.map(column => column.name)] as const;
+    })),
+    db.prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = 'plants'").all<{ name: string }>(),
+  ]);
   const actual = Object.fromEntries(entries) as D1SchemaColumns;
   const missingColumns = findMissingD1Columns(actual);
-  return { ready: missingColumns.length === 0, missingColumns };
+  const { missingTriggers, unsafeTriggers } = findD1TriggerIssues(
+    triggerResult.results.map(trigger => trigger.name),
+  );
+  return {
+    ready: missingColumns.length === 0 && missingTriggers.length === 0 && unsafeTriggers.length === 0,
+    missingColumns,
+    missingTriggers,
+    unsafeTriggers,
+  };
 }
