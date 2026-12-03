@@ -1,3 +1,4 @@
+import { logGardenSync } from "./syncLogger";
 import type {
   UserPlant,
 } from "../types";
@@ -35,10 +36,15 @@ import {
 export async function syncGarden(
   localPlants: UserPlant[],
 ): Promise<CloudSyncResult> {
+  logGardenSync("reconcile.started", { localPlantCount: localPlants.length });
   const plantResult =
     await syncPlantsWithCloud(
       localPlants,
     );
+  logGardenSync("reconcile.first-server-snapshot", {
+    serverPlantCount: plantResult.plants.length,
+    localPlantCount: localPlants.length,
+  });
 
   const localById =
     new Map(
@@ -86,6 +92,9 @@ export async function syncGarden(
 
   const duplicateReferences = findDuplicatePhotoReferences(mergedPlants);
   if (duplicateReferences.length > 0) {
+    logGardenSync("reconcile.duplicate-photo-references", {
+      duplicateReferenceCount: duplicateReferences.length,
+    }, "error");
     const details = duplicateReferences
       .map(item => `${item.photoId} (растения ${item.plantIds.join(", ")})`)
       .join("; ");
@@ -101,6 +110,10 @@ export async function syncGarden(
    * IDs that were therefore never acknowledged by the server; uploading
    * before this second metadata pass causes a predictable HTTP 409.
    */
+  logGardenSync("reconcile.gallery-metadata-push-started", {
+    mergedPlantCount: mergedPlants.length,
+    referencedPhotoCount: mergedPlants.reduce((count, plant) => count + (plant.photoIds?.length ?? (plant.photoId ? 1 : 0)), 0),
+  });
   const galleryResult = await syncPlantsWithCloud(mergedPlants);
   const unconfirmed = findUnconfirmedPhotoReferences(
     mergedPlants,
@@ -108,12 +121,24 @@ export async function syncGarden(
   );
 
   if (unconfirmed.length > 0) {
+    logGardenSync("reconcile.photo-membership-unconfirmed", {
+      unconfirmedReferenceCount: unconfirmed.length,
+      serverPlantCount: galleryResult.plants.length,
+    }, "error");
     let diagnosis = "";
     try {
       const issues = await getPhotoMembershipDiagnostics(unconfirmed);
       const issueByPair = new Map(
         issues.map(issue => [`${issue.plantId}:${issue.photoId}`, issue.status]),
       );
+      const statusCounts = issues.reduce<Record<string, number>>((counts, issue) => {
+        counts[issue.status] = (counts[issue.status] ?? 0) + 1;
+        return counts;
+      }, {});
+      logGardenSync("reconcile.photo-diagnostics-completed", {
+        diagnosedReferenceCount: issues.length,
+        statusCounts: JSON.stringify(statusCounts),
+      }, "warn");
       const labels: Record<string, string> = {
         missing_plant: "растения нет в облаке",
         deleted_plant: "растение удалено на сервере",
@@ -149,9 +174,14 @@ export async function syncGarden(
   // binary transfer and the result applied to IndexedDB.
   const confirmedPlants = galleryResult.plants;
 
+  logGardenSync("reconcile.photo-membership-confirmed", {
+    confirmedPlantCount: confirmedPlants.length,
+    photoReferenceCount: confirmedPlants.reduce((count, plant) => count + (plant.photoIds?.length ?? (plant.photoId ? 1 : 0)), 0),
+  });
   await syncPhotos(
     confirmedPlants,
   );
+  logGardenSync("reconcile.completed", { confirmedPlantCount: confirmedPlants.length });
 
   return {
     plants: confirmedPlants,
