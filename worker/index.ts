@@ -214,6 +214,8 @@ export default {
           database: true,
           schemaReady: schema.ready,
           missingColumns: schema.missingColumns,
+          missingTriggers: schema.missingTriggers,
+          unsafeTriggers: schema.unsafeTriggers,
           workerBuild: WORKER_BUILD,
           capabilities: ["sync-plants-get", "sync-plants-post", "photo-diagnostics", "photo-binary"],
           timestamp: new Date().toISOString(),
