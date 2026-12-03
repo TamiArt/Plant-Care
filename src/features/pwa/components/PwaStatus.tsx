@@ -5,6 +5,7 @@ export interface PwaStatusProps {
   isOnline: boolean;
   offlineReady?: boolean;
   updateAvailable?: boolean;
+  isUpdating?: boolean;
   storageError?: string | null;
   onInstall: () => void | Promise<void>;
   closeInstall: () => void;
@@ -16,6 +17,7 @@ export function PwaStatus({
   isOnline,
   offlineReady,
   updateAvailable,
+  isUpdating,
   storageError,
   onInstall,
   closeInstall,
@@ -65,9 +67,10 @@ export function PwaStatus({
           <button
             type="button"
             onClick={onUpdate}
+            disabled={isUpdating}
             className="rounded-xl bg-primary px-3 py-2 text-[11px] font-semibold text-primary-foreground"
           >
-            Обновить
+            {isUpdating ? "Обновляем…" : "Обновить"}
           </button>
         </div>
       )}
