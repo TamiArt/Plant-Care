@@ -21,6 +21,57 @@ const API_BASE_URL =
 
 let previousCloudSnapshotSignature: string | null = null;
 
+let workerProbeAt = 0;
+let workerProbePromise: Promise<void> | null = null;
+
+async function probeWorkerRuntime(force = false): Promise<void> {
+  const now = Date.now();
+  if (!force && now - workerProbeAt < 60_000) return;
+  if (workerProbePromise) return workerProbePromise;
+
+  workerProbePromise = (async () => {
+    const startedAt = Date.now();
+    try {
+      const response = await fetch(`${API_BASE_URL}/health`, {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      });
+      const data: unknown = await response.json().catch(() => null);
+      const record = isRecord(data) ? data : {};
+      const workerBuild = typeof record.workerBuild === "string" ? record.workerBuild : null;
+      const expectedBuild = "phone-sync-root-cause-v1";
+      logGardenSync("worker.runtime-probe", {
+        httpStatus: response.status,
+        ok: response.ok && record.ok === true,
+        databaseAvailable: record.database === true,
+        workerBuild,
+        expectedBuild,
+        buildMatches: workerBuild === expectedBuild,
+        durationMs: Date.now() - startedAt,
+      }, response.ok && record.ok === true && workerBuild === expectedBuild ? "info" : "error");
+      if (!response.ok || record.ok !== true || workerBuild !== expectedBuild) {
+        logGardenSync("worker.runtime-version-mismatch", {
+          reason: !response.ok ? "health-endpoint-http-error" : workerBuild === null ? "build-marker-missing-or-old-worker" : "unexpected-worker-build",
+          httpStatus: response.status,
+          workerBuild,
+          expectedBuild,
+        }, "error");
+      }
+      workerProbeAt = now;
+    } catch (error) {
+      logGardenSync("worker.runtime-probe-network-failed", {
+        durationMs: Date.now() - startedAt,
+        error: error instanceof Error ? error.message : "network error",
+      }, "error");
+    }
+  })().finally(() => {
+    workerProbePromise = null;
+  });
+  return workerProbePromise;
+}
+
 export interface CloudSyncResult {
   plants: UserPlant[];
   syncedAt: string;
@@ -314,6 +365,7 @@ export async function syncPlantsWithCloud(
 ): Promise<CloudSyncResult> {
   const startedAt = Date.now();
   const requestId = crypto.randomUUID?.() ?? `sync-${startedAt}`;
+  await probeWorkerRuntime();
   logGardenSync("push.started", {
     requestId,
     endpoint: `${API_BASE_URL}/sync/plants`,
@@ -428,6 +480,7 @@ export async function syncPlantsWithCloud(
 export async function getPlantsFromCloud(): Promise<CloudSyncResult> {
   const startedAt = Date.now();
   const requestId = crypto.randomUUID?.() ?? `pull-${startedAt}`;
+  await probeWorkerRuntime();
   logGardenSync("pull.started", { requestId, endpoint: `${API_BASE_URL}/sync/plants` });
   let response: Response;
   try {

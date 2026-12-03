@@ -20,7 +20,7 @@ export interface Env extends AuthEnv {
 }
 
 // Bump this marker when a production Worker change needs runtime verification.
-const WORKER_BUILD = "cross-device-refresh-v2";
+const WORKER_BUILD = "phone-sync-root-cause-v1";
 
 function json(
   data: unknown,
@@ -232,6 +232,34 @@ export default {
             status: 500,
           },
         );
+      }
+    }
+
+    /*
+     * Versioned API health endpoint. The frontend probes this route before
+     * sync so an outdated production Worker is distinguishable from auth,
+     * database, photo-membership and IndexedDB failures.
+     */
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/health"
+    ) {
+      try {
+        await env.DB.prepare("SELECT 1").first();
+        return withCors(json({
+          ok: true,
+          database: true,
+          workerBuild: WORKER_BUILD,
+          capabilities: ["sync-plants-get", "sync-plants-post", "photo-diagnostics", "photo-binary"],
+          timestamp: new Date().toISOString(),
+        }, { headers: { "Cache-Control": "no-store" } }), request);
+      } catch (error) {
+        console.error("API health check failed:", error);
+        return withCors(json({
+          ok: false,
+          database: false,
+          workerBuild: WORKER_BUILD,
+        }, { status: 500, headers: { "Cache-Control": "no-store" } }), request);
       }
     }
 

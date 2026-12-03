@@ -1,3 +1,4 @@
+import { logGardenSync } from "../syncLogger";
 import type {
   PlantPhoto,
 } from "../../types";
@@ -39,18 +40,35 @@ export async function getPhotoMembershipDiagnostics(
     params.append("ref", `${reference.plantId}:${reference.photoId}`);
   }
 
-  const response = await fetch(
-    `${API_BASE_URL}/sync/photo-diagnostics?${params.toString()}`,
-    {
-      method: "GET",
-      credentials: "include",
-      cache: "no-store",
-      headers: { Accept: "application/json" },
-    },
-  );
+  const startedAt = Date.now();
+  logGardenSync("photo.diagnostics.request-started", { referenceCount: Math.min(references.length, 50) });
+  let response: Response;
+  try {
+    response = await fetch(
+      `${API_BASE_URL}/sync/photo-diagnostics?${params.toString()}`,
+      {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      },
+    );
+  } catch (error) {
+    logGardenSync("photo.diagnostics.network-failed", {
+      durationMs: Date.now() - startedAt,
+      error: error instanceof Error ? error.message : "network error",
+    }, "error");
+    throw error;
+  }
 
   if (!response.ok) {
-    throw new Error(await readError(response));
+    const message = await readError(response);
+    logGardenSync("photo.diagnostics.request-failed", {
+      httpStatus: response.status,
+      durationMs: Date.now() - startedAt,
+      error: message,
+    }, "error");
+    throw new Error(message);
   }
 
   const data: unknown = await response.json();
@@ -63,7 +81,7 @@ export async function getPhotoMembershipDiagnostics(
     throw new Error("Сервер вернул некорректный результат диагностики фотографий.");
   }
 
-  return data.requestedIssues.filter((item): item is PhotoMembershipDiagnostic =>
+  const issues = data.requestedIssues.filter((item): item is PhotoMembershipDiagnostic =>
     typeof item === "object" &&
     item !== null &&
     "plantId" in item &&
@@ -73,6 +91,17 @@ export async function getPhotoMembershipDiagnostics(
     "status" in item &&
     typeof item.status === "string"
   );
+  const statusCounts = issues.reduce<Record<string, number>>((counts, issue) => {
+    counts[issue.status] = (counts[issue.status] ?? 0) + 1;
+    return counts;
+  }, {});
+  logGardenSync("photo.diagnostics.request-completed", {
+    httpStatus: response.status,
+    durationMs: Date.now() - startedAt,
+    diagnosedCount: issues.length,
+    statusCounts: JSON.stringify(statusCounts),
+  }, issues.length ? "warn" : "info");
+  return issues;
 }
 
 export interface RemotePhoto {
@@ -113,8 +142,10 @@ export async function uploadPhotoToCloud(
   photo: PlantPhoto,
   updatedAt: string,
 ): Promise<void> {
-  const response =
-    await fetch(
+  const startedAt = Date.now();
+  let response: Response;
+  try {
+    response = await fetch(
       `${API_BASE_URL}/photos/${encodeURIComponent(
         photo.id,
       )}`,
@@ -145,49 +176,74 @@ export async function uploadPhotoToCloud(
             updatedAt,
         },
 
-        body:
-          photo.blob,
+        body: photo.blob,
       },
     );
+  } catch (error) {
+    logGardenSync("photo.upload.network-failed", {
+      durationMs: Date.now() - startedAt,
+      blobBytes: photo.blob.size,
+      error: error instanceof Error ? error.message : "network error",
+    }, "error");
+    throw error;
+  }
 
   if (!response.ok) {
-    throw new Error(
-      await readError(
-        response,
-      ),
-    );
+    const message = await readError(response);
+    logGardenSync("photo.upload.rejected", {
+      httpStatus: response.status,
+      durationMs: Date.now() - startedAt,
+      blobBytes: photo.blob.size,
+      reason: message,
+    }, "error");
+    throw new Error(message);
   }
+
+  logGardenSync("photo.upload.completed", {
+    httpStatus: response.status,
+    durationMs: Date.now() - startedAt,
+    blobBytes: photo.blob.size,
+  });
 }
 
 export async function downloadPhotoFromCloud(
   photoId: string,
 ): Promise<RemotePhoto | null> {
-  const response =
-    await fetch(
+  const startedAt = Date.now();
+  let response: Response;
+  try {
+    response = await fetch(
       `${API_BASE_URL}/photos/${encodeURIComponent(
         photoId,
       )}`,
       {
         method: "GET",
 
-        credentials:
-          "include",
+        credentials: "include",
+        cache: "no-store",
       },
     );
+  } catch (error) {
+    logGardenSync("photo.download.network-failed", {
+      durationMs: Date.now() - startedAt,
+      error: error instanceof Error ? error.message : "network error",
+    }, "error");
+    throw error;
+  }
 
-  if (
-    response.status ===
-      404
-  ) {
+  if (response.status === 404) {
+    logGardenSync("photo.download.not-found", { httpStatus: 404 }, "warn");
     return null;
   }
 
   if (!response.ok) {
-    throw new Error(
-      await readError(
-        response,
-      ),
-    );
+    const message = await readError(response);
+    logGardenSync("photo.download.rejected", {
+      httpStatus: response.status,
+      durationMs: Date.now() - startedAt,
+      reason: message,
+    }, "error");
+    throw new Error(message);
   }
 
   const width =
@@ -235,11 +291,10 @@ export async function downloadPhotoFromCloud(
   const blob =
     await response.blob();
 
-  return {
-    blob,
-    mimeType,
-    width,
-    height,
-    updatedAt,
-  };
+  logGardenSync("photo.download.completed", {
+    httpStatus: response.status,
+    durationMs: Date.now() - startedAt,
+    blobBytes: blob.size,
+  });
+  return { blob, mimeType, width, height, updatedAt };
 }

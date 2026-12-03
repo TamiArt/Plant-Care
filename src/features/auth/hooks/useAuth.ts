@@ -1,3 +1,4 @@
+import { logGardenSync } from "../../garden/sync/syncLogger";
 import {
   useCallback,
   useEffect,
@@ -38,14 +39,19 @@ export function useAuth() {
 
         setUser(current.user);
         setSession(current.session);
+        logGardenSync("auth.session-refresh.completed", {
+          authenticated: Boolean(current.user && current.session),
+          userPresent: Boolean(current.user),
+          sessionPresent: Boolean(current.session),
+        });
         setError(null);
 
         return current;
       } catch (reason) {
-        console.error(
-          "Auth session loading failed:",
-          reason,
-        );
+        logGardenSync("auth.session-refresh.failed", {
+          error: reason instanceof Error ? reason.message : "unknown",
+        }, "error");
+        console.error("Auth session loading failed:", reason);
 
         setUser(null);
         setSession(null);
@@ -74,11 +80,16 @@ export function useAuth() {
 
         setUser(current.user);
         setSession(current.session);
+        logGardenSync("auth.initial-session.completed", {
+          authenticated: Boolean(current.user && current.session),
+          userPresent: Boolean(current.user),
+          sessionPresent: Boolean(current.session),
+        });
       } catch (reason) {
-        console.error(
-          "Auth initialization failed:",
-          reason,
-        );
+        logGardenSync("auth.initial-session.failed", {
+          error: reason instanceof Error ? reason.message : "unknown",
+        }, "error");
+        console.error("Auth initialization failed:", reason);
 
         if (active) {
           setError(

@@ -114,7 +114,7 @@ jobs:
           npx wrangler deploy --dry-run --config worker/wrangler.toml
           npx wrangler deploy --config worker/wrangler.toml
 
-          response="$(curl --fail --silent --show-error https://plantcare-api.plantcare-tami.workers.dev/health)"
+          response="$(curl --fail --silent --show-error https://plantcare-api.plantcare-tami.workers.dev/api/health)"
           printf '%s' "$response" | node -e '
             let body = "";
             process.stdin.setEncoding("utf8");
@@ -125,7 +125,7 @@ jobs:
                 console.error("Health endpoint returned invalid JSON");
                 process.exit(1);
               }
-              if (result.ok !== true || result.database !== true || result.workerBuild !== "cross-device-refresh-v2") {
+              if (result.ok !== true || result.database !== true || result.workerBuild !== "phone-sync-root-cause-v1") {
                 console.error("Production Worker health check failed");
                 process.exit(1);
               }

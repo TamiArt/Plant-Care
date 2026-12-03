@@ -1,3 +1,4 @@
+import { logGardenSync } from "../syncLogger";
 import type {
   UserPlant,
 } from "../../types";
@@ -29,8 +30,11 @@ import {
 export async function uploadLocalPhotos(
   plants: UserPlant[],
 ): Promise<void> {
-  const photos =
-    await getAllPlantPhotos();
+  const photos = await getAllPlantPhotos();
+  logGardenSync("photo.upload-batch.started", {
+    localPhotoCount: photos.length,
+    activePlantCount: plants.filter(plant => plant.deletedAt === null).length,
+  });
 
   const plantsByPhotoId =
     new Map<string, UserPlant>();
@@ -53,9 +57,16 @@ export async function uploadLocalPhotos(
       plantsByPhotoId.get(photo.id);
 
     if (!plant || photo.plantId !== plant.id) {
+      logGardenSync("photo.upload-skipped", {
+        reason: !plant ? "no-active-plant-reference" : "local-photo-plant-mismatch",
+      }, "warn");
       continue;
     }
 
+    logGardenSync("photo.upload-item.started", {
+      blobBytes: photo.blob.size,
+      mimeType: photo.mimeType,
+    });
     try {
       const compressed =
         await compressPhotoForCloud({
@@ -79,11 +90,10 @@ export async function uploadLocalPhotos(
         photo.createdAt,
       );
     } catch (error) {
-      errors.push(
-        error instanceof Error
-          ? error
-          : new Error("Не удалось синхронизировать фотографию."),
-      );
+      logGardenSync("photo.upload-item.failed", {
+        error: error instanceof Error ? error.message : "unknown",
+      }, "error");
+      errors.push(error instanceof Error ? error : new Error("Не удалось синхронизировать фотографию."));
     }
   }
 
@@ -92,6 +102,10 @@ export async function uploadLocalPhotos(
    * attempted. We still fail the sync afterwards so the local metadata is
    * not replaced by a cloud snapshot until every photo has been uploaded.
    */
+  logGardenSync(errors.length ? "photo.upload-batch.failed" : "photo.upload-batch.completed", {
+    attemptedPhotoCount: photos.filter(photo => plants.some(plant => plant.deletedAt === null && getPlantPhotoIds(plant).includes(photo.id) && photo.plantId === plant.id)).length,
+    failedPhotoCount: errors.length,
+  }, errors.length ? "error" : "info");
   if (errors.length > 0) {
     throw new Error(
       `Не удалось синхронизировать ${errors.length} фотографий: ${errors
@@ -109,6 +123,11 @@ export async function downloadMissingPhotos(
   plants: UserPlant[],
 ): Promise<void> {
   const errors: Error[] = [];
+  let missingRemotePhotoCount = 0;
+  let downloadedPhotoCount = 0;
+  logGardenSync("photo.download-batch.started", {
+    activePlantCount: plants.filter(plant => plant.deletedAt === null).length,
+  });
 
   for (const plant of plants) {
     if (plant.deletedAt !== null) {
@@ -121,6 +140,7 @@ export async function downloadMissingPhotos(
 
       if (existing) {
         if (existing.plantId !== plant.id) {
+          logGardenSync("photo.local-ownership-mismatch", {}, "error");
           errors.push(
             new Error(
               `Фотография ${photoId} принадлежит другому растению.`,
@@ -151,7 +171,11 @@ export async function downloadMissingPhotos(
           height: remote.height,
           createdAt: remote.updatedAt,
         });
+        downloadedPhotoCount += 1;
       } catch (error) {
+        if (error instanceof Error && error.message.includes("отсутствует в облаке")) {
+          missingRemotePhotoCount += 1;
+        }
         errors.push(
           error instanceof Error
             ? error
@@ -161,6 +185,11 @@ export async function downloadMissingPhotos(
     }
   }
 
+  logGardenSync(errors.length ? "photo.download-batch.failed" : "photo.download-batch.completed", {
+    downloadedPhotoCount,
+    failedPhotoCount: errors.length,
+    missingRemotePhotoCount,
+  }, errors.length ? "error" : "info");
   if (errors.length > 0) {
     throw new Error(
       `Не удалось скачать ${errors.length} фотографий: ${errors
@@ -183,6 +212,9 @@ export async function downloadMissingPhotos(
     );
 
   if (missingPhotoIds.length > 0) {
+    logGardenSync("photo.local-integrity-check.failed", {
+      missingLocalPhotoCount: missingPhotoIds.length,
+    }, "error");
     throw new Error(
       `Синхронизация завершена без ${missingPhotoIds.length} фотографий: ${missingPhotoIds.join(", ")}.`,
     );
@@ -197,14 +229,10 @@ export async function downloadMissingPhotos(
  * 1. отправляем имеющиеся локальные;
  * 2. скачиваем недостающие.
  */
-export async function syncPhotos(
-  plants: UserPlant[],
-): Promise<void> {
-  await uploadLocalPhotos(
-    plants,
-  );
-
-  await downloadMissingPhotos(
-    plants,
-  );
+export async function syncPhotos(plants: UserPlant[]): Promise<void> {
+  logGardenSync("photo.sync.started", { plantCount: plants.length });
+  const startedAt = Date.now();
+  await uploadLocalPhotos(plants);
+  await downloadMissingPhotos(plants);
+  logGardenSync("photo.sync.completed", { durationMs: Date.now() - startedAt });
 }

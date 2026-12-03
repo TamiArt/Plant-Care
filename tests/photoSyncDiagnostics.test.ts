@@ -111,6 +111,6 @@ test("flags duplicate active references across plants", () => {
 test("production health endpoint exposes a build marker for deployment verification", () => {
   const source = readFileSync("worker/index.ts", "utf8");
 
-  assert.match(source, /const WORKER_BUILD = "cross-device-refresh-v2"/);
+  assert.match(source, /const WORKER_BUILD = "phone-sync-root-cause-v1"/);
   assert.match(source, /workerBuild: WORKER_BUILD/);
 });
