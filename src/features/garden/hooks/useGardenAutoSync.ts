@@ -84,6 +84,7 @@ export function useGardenAutoSync({
     if (runningRef.current) {
       pendingRef.current = true;
       needsPushRef.current = true;
+      logGardenSync("orchestrator.push-queued", { reason: "another-sync-is-running" });
       return { ok: true };
     }
 
@@ -134,7 +135,8 @@ export function useGardenAutoSync({
     // A full push already includes a fresh server snapshot. Avoid overlapping
     // reads/writes; local mutations queue a full sync through runSync.
     if (runningRef.current) {
-      return { ok: true };
+      logGardenSync("orchestrator.pull-skipped", { reason: "another-sync-is-running" }, "warn");
+      return { ok: false, error: "Синхронизация уже выполняется." };
     }
 
     runningRef.current = true;
