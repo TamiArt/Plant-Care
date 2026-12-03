@@ -44,7 +44,10 @@ export type {
 import {
   syncGarden,
 } from "../sync/syncGarden";
-import { getPlantsFromCloud } from "../sync/syncRepository";
+import {
+  getPlantsFromCloud,
+  mergeCloudSnapshotWithLocalRecords,
+} from "../sync/syncRepository";
 import { downloadMissingPhotos } from "../sync/photos/syncPhotos";
 
 function todayStr(): string {
@@ -549,7 +552,20 @@ export function useGarden() {
       try {
         const remote = await getPlantsFromCloud();
         logGardenSync("garden.pull.snapshot-received", { remotePlantCount: remote.plants.length });
-        const persistedPlants = await replaceAllPlantRecords(remote.plants);
+        // Re-read IndexedDB after the network request: local edits may have
+        // happened while GET was in flight. Never replace that newer state
+        // with a stale snapshot from another device.
+        const latestLocalRecords = await getAllPlantRecords();
+        const reconciledPlants = mergeCloudSnapshotWithLocalRecords(
+          remote.plants,
+          latestLocalRecords,
+        );
+        logGardenSync("garden.pull.reconciled", {
+          latestLocalPlantCount: latestLocalRecords.length,
+          reconciledPlantCount: reconciledPlants.length,
+          localOnlyPlantCount: reconciledPlants.filter(plant => !remote.plants.some(remotePlant => remotePlant.id === plant.id)).length,
+        });
+        const persistedPlants = await replaceAllPlantRecords(reconciledPlants);
 
         setPlants(
           persistedPlants.filter(plant => plant.deletedAt === null),
