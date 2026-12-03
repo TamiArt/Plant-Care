@@ -38,7 +38,7 @@ export function findMissingD1Columns(
 }
 
 /**
- * Inspect only table/column names. No user rows or account data are read.
+ * Inspect only schema metadata (columns and trigger definitions). No user rows or account data are read.
  * This catches a Worker deployment whose matching D1 migrations were not
  * applied before any sync request can write to the database.
  */
