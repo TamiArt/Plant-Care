@@ -135,6 +135,8 @@ export async function handleGetPhotoSyncDiagnostics(
       error: "Облачная база PlantCare требует обновления структуры. Данные не изменялись.",
       code: "schema_migration_required",
       missingColumns: schema.missingColumns,
+      missingTriggers: schema.missingTriggers,
+      unsafeTriggers: schema.unsafeTriggers,
     }, {
       status: 503,
       headers: { "Cache-Control": "private, no-store" },
