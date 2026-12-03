@@ -2,6 +2,7 @@ import { logGardenSync } from "./syncLogger";
 import {
   normalizeSupplementalLight,
 } from "../model/carePreferences";
+import { mergeSyncedPlant } from "../model/careSyncMerge";
 import type {
   UserPlant,
 } from "../types";
@@ -472,4 +473,35 @@ export async function getPlantsFromCloud(): Promise<CloudSyncResult> {
     syncedAt: data.syncedAt,
   });
   return { plants, syncedAt: data.syncedAt };
+}
+
+
+/**
+ * Reconcile a read-only cloud snapshot with the latest IndexedDB state.
+ * Cloud data wins by updatedAt, but edits made while the GET was in flight
+ * and local-only records are retained instead of being erased by a snapshot
+ * replacement.
+ */
+export function mergeCloudSnapshotWithLocalRecords(
+  remotePlants: UserPlant[],
+  latestLocalPlants: UserPlant[],
+): UserPlant[] {
+  const localById = new Map(latestLocalPlants.map(plant => [plant.id, plant]));
+  const mergedById = new Map<string, UserPlant>();
+
+  for (const remotePlant of remotePlants) {
+    const localPlant = localById.get(remotePlant.id);
+    mergedById.set(
+      remotePlant.id,
+      localPlant ? mergeSyncedPlant(localPlant, remotePlant) : remotePlant,
+    );
+  }
+
+  for (const localPlant of latestLocalPlants) {
+    if (!mergedById.has(localPlant.id)) {
+      mergedById.set(localPlant.id, localPlant);
+    }
+  }
+
+  return [...mergedById.values()];
 }
