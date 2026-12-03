@@ -8,6 +8,7 @@ export function AppPwaStatus({ storageError }: { storageError: string | null }) 
     isOnline,
     offlineReady,
     updateAvailable,
+    isApplyingUpdate,
     applyUpdate,
   } = usePwa();
 
@@ -17,6 +18,7 @@ export function AppPwaStatus({ storageError }: { storageError: string | null }) 
       isOnline={isOnline}
       offlineReady={offlineReady}
       updateAvailable={updateAvailable}
+      isUpdating={isApplyingUpdate}
       storageError={storageError}
       onInstall={install}
       onUpdate={applyUpdate}
