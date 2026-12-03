@@ -70,6 +70,9 @@ test("sync is fail-closed when the deployed Worker or D1 schema is not verified"
 
 test("auth session is rechecked when a mounted app returns to the foreground", () => {
   const source = readFileSync("src/features/auth/hooks/useAuth.ts", "utf8");
+  const repository = readFileSync("src/features/auth/repository/authRepository.ts", "utf8");
+  assert.match(repository, /credentials: "include"/);
+  assert.match(repository, /auth\.session-fetch\.completed/);
   assert.match(source, /addEventListener\("focus", recheckSession\)/);
   assert.match(source, /addEventListener\("pageshow", recheckSession\)/);
   assert.match(source, /addEventListener\("visibilitychange", recheckSession\)/);
