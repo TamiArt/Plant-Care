@@ -16,6 +16,7 @@ export function usePwa() {
   );
   const [offlineReady, setOfflineReady] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [isApplyingUpdate, setIsApplyingUpdate] = useState(false);
   const [registration, setRegistration] = useState<ServiceWorkerRegistration | null>(null);
 
   useEffect(() => {
@@ -150,9 +151,12 @@ export function usePwa() {
   const applyUpdate = useCallback(async () => {
     if (!registration) {
       logGardenSync("pwa.update.apply-blocked", { reason: "registration-unavailable" }, "error");
+      setIsApplyingUpdate(false);
       return;
     }
 
+    if (isApplyingUpdate) return;
+    setIsApplyingUpdate(true);
     logGardenSync("pwa.update.apply-requested", {
       waitingWorkerAvailable: Boolean(registration.waiting),
       installingWorkerState: registration.installing?.state ?? null,
@@ -165,6 +169,7 @@ export function usePwa() {
         logGardenSync("pwa.update.refresh-failed", {
           error: error instanceof Error ? error.message : "unknown",
         }, "error");
+        setIsApplyingUpdate(false);
         return;
       }
     }
@@ -176,10 +181,13 @@ export function usePwa() {
         installingWorkerState: registration.installing?.state ?? null,
       }, "warn");
       setUpdateAvailable(false);
+      setIsApplyingUpdate(false);
       return;
     }
 
+    let controllerChanged = false;
     const onControllerChange = () => {
+      controllerChanged = true;
       logGardenSync("pwa.update.controller-changed", { action: "reload" });
       window.location.reload();
     };
@@ -192,14 +200,15 @@ export function usePwa() {
     waitingWorker.postMessage({ type: "SKIP_WAITING" });
 
     window.setTimeout(() => {
-      if (navigator.serviceWorker.controller?.state !== "activated") {
+      if (!controllerChanged) {
+        setIsApplyingUpdate(false);
         logGardenSync("pwa.update.controller-change-timeout", {
           workerState: waitingWorker.state,
           controllerAvailable: Boolean(navigator.serviceWorker.controller),
         }, "error");
       }
     }, 15_000);
-  }, [registration]);
+  }, [isApplyingUpdate, registration]);
 
   return {
     canInstall: Boolean(installPrompt),
@@ -208,6 +217,7 @@ export function usePwa() {
     isOnline,
     offlineReady,
     updateAvailable,
+    isApplyingUpdate,
     applyUpdate,
   };
 }
