@@ -215,21 +215,29 @@ export function useGarden() {
     let active = true;
 
     void (async () => {
+      const startedAt = Date.now();
+      logGardenSync("garden.local-storage-initialization.started");
       try {
         /*
          * 1. Старая migration:
          * localStorage → IndexedDB.
          */
         await migrateLegacyStorage();
+        logGardenSync("garden.migration-legacy.completed");
 
         /*
          * 2. Новая migration:
          * timestamps для sync.
          */
         await migrateSyncMetadata();
+        logGardenSync("garden.migration-sync-metadata.completed");
 
         const storedPlants =
           await getAllPlants();
+        logGardenSync("garden.local-storage-initialization.completed", {
+          durationMs: Date.now() - startedAt,
+          visiblePlantCount: storedPlants.length,
+        });
 
         if (active) {
           setPlants(
@@ -241,6 +249,10 @@ export function useGarden() {
           );
         }
       } catch (error) {
+        logGardenSync("garden.local-storage-initialization.failed", {
+          durationMs: Date.now() - startedAt,
+          error: errorMessage(error),
+        }, "error");
         if (active) {
           setStorageError(
             errorMessage(
@@ -441,6 +453,7 @@ export function useGarden() {
             "undefined" &&
           !navigator.onLine
         ) {
+          logGardenSync("garden.push.blocked-offline", {}, "warn");
           setSyncStatus(
             "offline",
           );
@@ -457,13 +470,10 @@ export function useGarden() {
           };
         }
 
-        setSyncStatus(
-          "syncing",
-        );
-
-        setSyncError(
-          null,
-        );
+        setSyncStatus("syncing");
+        setSyncError(null);
+        const operationStartedAt = Date.now();
+        logGardenSync("garden.push.operation-started", { online: navigator.onLine });
 
         try {
           const localRecords =
@@ -491,6 +501,9 @@ export function useGarden() {
             ),
           );
 
+          logGardenSync("garden.push.operation-completed", {
+            durationMs: Date.now() - operationStartedAt,
+          });
           logGardenSync("garden.push.persisted", {
             confirmedPlantCount: persistedPlants.length,
             visiblePlantCount: persistedPlants.filter(plant => plant.deletedAt === null).length,
@@ -516,6 +529,10 @@ export function useGarden() {
               error,
             );
 
+          logGardenSync("garden.push.operation-failed", {
+            durationMs: Date.now() - operationStartedAt,
+            error: message,
+          }, "error");
           logGardenSync("garden.push.apply-failed", { error: message }, "error");
           setSyncStatus(
             "error",
@@ -542,12 +559,15 @@ export function useGarden() {
   const refreshFromCloud = useCallback(
     async (): Promise<GardenSyncResult> => {
       if (typeof navigator !== "undefined" && !navigator.onLine) {
+        logGardenSync("garden.pull.blocked-offline", {}, "warn");
         setSyncStatus("offline");
         return { ok: false, error: "Нет подключения к интернету." };
       }
 
       setSyncStatus("syncing");
       setSyncError(null);
+      const operationStartedAt = Date.now();
+      logGardenSync("garden.pull.operation-started", { online: navigator.onLine });
 
       try {
         const remote = await getPlantsFromCloud();
@@ -577,6 +597,7 @@ export function useGarden() {
         });
         await downloadMissingPhotos(persistedPlants);
         logGardenSync("garden.pull.photos-download-completed");
+        logGardenSync("garden.pull.operation-completed", { durationMs: Date.now() - operationStartedAt });
 
         setLastSyncedAt(remote.syncedAt);
         setSyncStatus("synced");
@@ -584,6 +605,10 @@ export function useGarden() {
         return { ok: true, syncedAt: remote.syncedAt };
       } catch (error) {
         const message = errorMessage(error);
+        logGardenSync("garden.pull.operation-failed", {
+          durationMs: Date.now() - operationStartedAt,
+          error: message,
+        }, "error");
         logGardenSync("garden.pull.apply-failed", { error: message }, "error");
         setSyncStatus("error");
         setSyncError(message);
