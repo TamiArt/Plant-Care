@@ -71,6 +71,9 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
           : message,
       );
     }
+    if (code) {
+      throw new Error(`${message} Код диагностики: ${code}.`);
+    }
     throw new Error(message);
   }
 
