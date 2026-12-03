@@ -1,9 +1,9 @@
 name: Deploy production Cloudflare Worker
 
+# Production Worker deployments are intentionally manual, matching the existing
+# Wrangler-based deployment shown in the Cloudflare dashboard. Routine pushes
+# must never attempt a production deployment or require Cloudflare credentials.
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       confirm_production_deploy:
