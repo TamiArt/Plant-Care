@@ -14,13 +14,14 @@ import {
   handlePutPhoto,
 } from "./photos/photoRoutes";
 import { handleGetPhotoSyncDiagnostics } from "./photos/photoDiagnostics";
+import { inspectD1Schema } from "./schemaHealth";
 
 export interface Env extends AuthEnv {
   APP_ENV: string;
 }
 
 // Bump this marker when a production Worker change needs runtime verification.
-const WORKER_BUILD = "phone-sync-root-cause-v1";
+const WORKER_BUILD = "phone-sync-schema-health-v2";
 
 function json(
   data: unknown,
@@ -197,67 +198,32 @@ export default {
     }
 
     /*
-     * Проверка Worker + D1.
+     * Runtime and schema health. A live D1 connection is not sufficient:
+     * sync also requires every column introduced by the existing migrations.
+     * Inspect schema metadata only; never read user rows here.
      */
     if (
       request.method === "GET" &&
-      url.pathname === "/health"
-    ) {
-      try {
-        await env.DB
-          .prepare("SELECT 1")
-          .first();
-
-        // Health is public for uptime checks; never expose account totals.
-        return json({
-          ok: true,
-          database: true,
-          workerBuild: WORKER_BUILD,
-          timestamp:
-            new Date()
-              .toISOString(),
-        });
-      } catch (error) {
-        console.error(
-          "D1 health check failed:",
-          error,
-        );
-
-        return json(
-          {
-            ok: false,
-            database: false,
-          },
-          {
-            status: 500,
-          },
-        );
-      }
-    }
-
-    /*
-     * Versioned API health endpoint. The frontend probes this route before
-     * sync so an outdated production Worker is distinguishable from auth,
-     * database, photo-membership and IndexedDB failures.
-     */
-    if (
-      request.method === "GET" &&
-      url.pathname === "/api/health"
+      (url.pathname === "/health" || url.pathname === "/api/health")
     ) {
       try {
         await env.DB.prepare("SELECT 1").first();
+        const schema = await inspectD1Schema(env.DB);
         return withCors(json({
           ok: true,
           database: true,
+          schemaReady: schema.ready,
+          missingColumns: schema.missingColumns,
           workerBuild: WORKER_BUILD,
           capabilities: ["sync-plants-get", "sync-plants-post", "photo-diagnostics", "photo-binary"],
           timestamp: new Date().toISOString(),
         }, { headers: { "Cache-Control": "no-store" } }), request);
       } catch (error) {
-        console.error("API health check failed:", error);
+        console.error("Worker schema health check failed:", error);
         return withCors(json({
           ok: false,
           database: false,
+          schemaReady: false,
           workerBuild: WORKER_BUILD,
         }, { status: 500, headers: { "Cache-Control": "no-store" } }), request);
       }
