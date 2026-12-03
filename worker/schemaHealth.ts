@@ -40,7 +40,7 @@ export async function inspectD1Schema(db: D1Database): Promise<{
 }> {
   const tables = Object.keys(REQUIRED_D1_COLUMNS);
   const entries = await Promise.all(tables.map(async table => {
-    const result = await db.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>();
+    const result = await db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all<{ name: string }>();
     return [table, result.results.map(column => column.name)] as const;
   }));
   const actual = Object.fromEntries(entries) as D1SchemaColumns;
