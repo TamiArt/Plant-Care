@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findD1TriggerIssues, findMissingD1Columns, REQUIRED_D1_COLUMNS } from "../worker/schemaHealth.ts";
+import { findD1TriggerIssues, findMissingD1Columns, findMissingD1Tables, REQUIRED_D1_COLUMNS } from "../worker/schemaHealth.ts";
 
 test("accepts a schema containing every column used by sync and photo APIs", () => {
   const actual = Object.fromEntries(
@@ -41,4 +41,10 @@ test("requires the tombstone trigger and rejects legacy hard-delete triggers", (
     missingTriggers: ["mark_removed_plant_photos"],
     unsafeTriggers: ["cleanup_removed_plant_photos"],
   });
+});
+
+
+test("detects missing Better Auth tables without reading account records", () => {
+  assert.deepEqual(findMissingD1Tables(["user", "session"]), ["account", "verification"]);
+  assert.deepEqual(findMissingD1Tables(["user", "session", "account", "verification"]), []);
 });
