@@ -44,6 +44,8 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
     let message = `HTTP ${response.status}`;
     let code: string | null = null;
     let missingColumns: string[] = [];
+    let missingTriggers: string[] = [];
+    let unsafeTriggers: string[] = [];
     try {
       const body: unknown = await response.json();
       if (typeof body === "object" && body !== null) {
@@ -51,6 +53,12 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
         if ("code" in body && typeof body.code === "string") code = body.code;
         if ("missingColumns" in body && Array.isArray(body.missingColumns)) {
           missingColumns = body.missingColumns.filter((item): item is string => typeof item === "string");
+        }
+        if ("missingTriggers" in body && Array.isArray(body.missingTriggers)) {
+          missingTriggers = body.missingTriggers.filter((item): item is string => typeof item === "string");
+        }
+        if ("unsafeTriggers" in body && Array.isArray(body.unsafeTriggers)) {
+          unsafeTriggers = body.unsafeTriggers.filter((item): item is string => typeof item === "string");
         }
       }
     } catch {
@@ -61,13 +69,22 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
       code,
       missingColumnCount: missingColumns.length,
       missingColumns: missingColumns.join(",") || null,
+      missingTriggerCount: missingTriggers.length,
+      missingTriggers: missingTriggers.join(",") || null,
+      unsafeTriggerCount: unsafeTriggers.length,
+      unsafeTriggers: unsafeTriggers.join(",") || null,
       durationMs: Date.now() - startedAt,
       error: message,
     }, "error");
     if (code === "schema_migration_required") {
+      const schemaProblems = [
+        ...missingColumns.map(column => `поле ${column}`),
+        ...missingTriggers.map(trigger => `отсутствует trigger ${trigger}`),
+        ...unsafeTriggers.map(trigger => `устаревший trigger ${trigger}`),
+      ];
       throw new Error(
-        missingColumns.length
-          ? `${message} Не хватает полей: ${missingColumns.join(", ")}.`
+        schemaProblems.length
+          ? `${message} Проблемы схемы: ${schemaProblems.join("; ")}.`
           : message,
       );
     }
