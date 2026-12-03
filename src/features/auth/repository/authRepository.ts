@@ -1,4 +1,5 @@
 import { authClient } from "../authClient";
+import { logGardenSync } from "../../garden/sync/syncLogger";
 import { getAuthErrorMessage } from "../authErrors";
 import type {
   AuthResult,
@@ -172,12 +173,22 @@ export async function getCurrentSession():
       user: AuthUser;
       session: AuthSession;
     }>("/get-session", {
+      credentials: "include",
       cache: "no-store",
       query: {
         plantcareRequest:
           Date.now().toString(),
       },
     });
+
+  logGardenSync("auth.session-fetch.completed", {
+    responseReceived: Boolean(data),
+    userPresent: Boolean(data?.user),
+    sessionPresent: Boolean(data?.session),
+    failed: Boolean(error),
+    errorStatus: typeof error?.status === "number" ? error.status : null,
+    errorCode: typeof error?.code === "string" ? error.code : null,
+  }, error ? "error" : data?.user && data?.session ? "info" : "warn");
 
   if (error) {
     throw new Error(
