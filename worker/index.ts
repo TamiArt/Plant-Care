@@ -371,7 +371,7 @@ export default {
       } catch (error) {
         console.error("Photo sync diagnostics failed:", error);
         return withCors(
-          json({ error: "Не удалось проверить состояние фотографий." }, { status: 500 }),
+          json({ error: "Не удалось проверить состояние фотографий.", code: "photo_diagnostics_query_failed" }, { status: 500, headers: { "Cache-Control": "private, no-store" } }),
           request,
         );
       }
