@@ -1,3 +1,4 @@
+import { logGardenSync } from "../sync/syncLogger";
 import {
   useCallback,
   useEffect,
@@ -87,6 +88,8 @@ export function useGardenAutoSync({
     }
 
     runningRef.current = true;
+    const startedAt = Date.now();
+    logGardenSync("orchestrator.push.started", { trigger: "initial-or-local-change-or-manual" });
     let result: AutoSyncResult = { ok: true };
 
     try {
@@ -108,6 +111,11 @@ export function useGardenAutoSync({
         }
       } while (pendingRef.current && canSync);
 
+      logGardenSync(result.ok ? "orchestrator.push.completed" : "orchestrator.push.failed", {
+        durationMs: Date.now() - startedAt,
+        syncedAt: result.syncedAt ?? null,
+        error: result.error ?? null,
+      }, result.ok ? "info" : "error");
       return result;
     } finally {
       runningRef.current = false;
@@ -130,8 +138,15 @@ export function useGardenAutoSync({
     }
 
     runningRef.current = true;
+    const startedAt = Date.now();
+    logGardenSync("orchestrator.pull.started", { trigger: "focus-visibility-or-periodic" });
     try {
       const result = await refreshFromCloud();
+      logGardenSync(result.ok ? "orchestrator.pull.completed" : "orchestrator.pull.failed", {
+        durationMs: Date.now() - startedAt,
+        syncedAt: result.syncedAt ?? null,
+        error: result.error ?? null,
+      }, result.ok ? "info" : "error");
       if (result.syncedAt) {
         setLastSyncedAt(result.syncedAt);
         try {
@@ -194,6 +209,8 @@ export function useGardenAutoSync({
         const owner = await getMetaValue<unknown>(ACCOUNT_OWNER_META_KEY);
 
         if (active && typeof owner === "string" && owner !== userId) {
+          logGardenSync("account.ownership-mismatch", {}, "error");
+          logGardenSync("account.ownership-check-failed", {}, "error");
           setAccountMismatch(true);
           setInitialSyncReady(false);
           setReadyUserId(null);
@@ -262,6 +279,7 @@ export function useGardenAutoSync({
     // initial sync is not retried automatically; manual sync or a new local
     // mutation remains the explicit retry path.
     initialSyncStartedForUserRef.current = userId;
+    logGardenSync("orchestrator.initial-sync-scheduled");
     void runSync();
   }, [
     canSync,
@@ -298,6 +316,7 @@ export function useGardenAutoSync({
 
     const refreshIfDue = (retryPendingPush = false) => {
       if (document.visibilityState !== "visible") {
+        logGardenSync("orchestrator.pull-skipped", { reason: "document-hidden" });
         return;
       }
 
@@ -308,6 +327,7 @@ export function useGardenAutoSync({
 
       lastRefreshAttemptAtRef.current = now;
       if (needsPushRef.current) {
+        logGardenSync("orchestrator.pull-skipped", { reason: "pending-local-push", retryPendingPush });
         if (retryPendingPush) void runSync();
         return;
       }
