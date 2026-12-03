@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findMissingD1Columns, REQUIRED_D1_COLUMNS } from "../worker/schemaHealth.ts";
+import { findD1TriggerIssues, findMissingD1Columns, REQUIRED_D1_COLUMNS } from "../worker/schemaHealth.ts";
 
 test("accepts a schema containing every column used by sync and photo APIs", () => {
   const actual = Object.fromEntries(
@@ -29,4 +29,16 @@ test("reports missing photo tombstone and binary metadata migrations precisely",
 test("reports missing tables as missing required columns without exposing row data", () => {
   assert.ok(findMissingD1Columns({}).includes("plants.photo_ids"));
   assert.ok(findMissingD1Columns({}).includes("plant_photos.photo_blob"));
+});
+
+
+test("requires the tombstone trigger and rejects legacy hard-delete triggers", () => {
+  assert.deepEqual(findD1TriggerIssues(["mark_removed_plant_photos"]), {
+    missingTriggers: [],
+    unsafeTriggers: [],
+  });
+  assert.deepEqual(findD1TriggerIssues(["cleanup_removed_plant_photos"]), {
+    missingTriggers: ["mark_removed_plant_photos"],
+    unsafeTriggers: ["cleanup_removed_plant_photos"],
+  });
 });
