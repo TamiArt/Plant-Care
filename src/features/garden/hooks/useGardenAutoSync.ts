@@ -73,12 +73,37 @@ export function useGardenAutoSync({
     readyUserId === userId,
   );
 
+  useEffect(() => {
+    const blockedReasons: string[] = [];
+    if (!userId) blockedReasons.push("no-authenticated-user");
+    if (authLoading) blockedReasons.push("auth-loading");
+    if (gardenLoading) blockedReasons.push("garden-loading");
+    if (accountMismatch) blockedReasons.push("account-owner-mismatch");
+    if (userId && readyUserId !== userId) blockedReasons.push("account-owner-not-verified");
+    logGardenSync(canSync ? "orchestrator.gate-open" : "orchestrator.gate-closed", {
+      canSync,
+      authenticated: Boolean(userId),
+      authLoading,
+      gardenLoading,
+      accountMismatch,
+      readyUser: Boolean(readyUserId),
+      reasons: blockedReasons.join(",") || null,
+      online: typeof navigator === "undefined" ? null : navigator.onLine,
+      visibility: typeof document === "undefined" ? "unknown" : document.visibilityState,
+    }, canSync ? "info" : "warn");
+  }, [accountMismatch, authLoading, canSync, gardenLoading, readyUserId, userId]);
+
   const runSync = useCallback(async (): Promise<AutoSyncResult> => {
     if (!canSync || !userId) {
-      return {
-        ok: false,
-        error: "Синхронизация пока недоступна.",
-      };
+      logGardenSync("orchestrator.push-blocked", {
+        authenticated: Boolean(userId),
+        authLoading,
+        gardenLoading,
+        accountMismatch,
+        readyUser: Boolean(readyUserId),
+        reason: !userId ? "no-authenticated-user" : authLoading ? "auth-loading" : gardenLoading ? "garden-loading" : accountMismatch ? "account-owner-mismatch" : "account-owner-not-verified",
+      }, "warn");
+      return { ok: false, error: "Синхронизация пока недоступна." };
     }
 
     if (runningRef.current) {
@@ -129,6 +154,14 @@ export function useGardenAutoSync({
 
   const runRefresh = useCallback(async (): Promise<AutoSyncResult> => {
     if (!canSync || !userId) {
+      logGardenSync("orchestrator.pull-blocked", {
+        authenticated: Boolean(userId),
+        authLoading,
+        gardenLoading,
+        accountMismatch,
+        readyUser: Boolean(readyUserId),
+        reason: !userId ? "no-authenticated-user" : authLoading ? "auth-loading" : gardenLoading ? "garden-loading" : accountMismatch ? "account-owner-mismatch" : "account-owner-not-verified",
+      }, "warn");
       return { ok: false, error: "Синхронизация пока недоступна." };
     }
 
@@ -169,12 +202,14 @@ export function useGardenAutoSync({
 
   useEffect(() => {
     if (authLoading || gardenLoading) {
+      logGardenSync("orchestrator.initialization-waiting", { authLoading, gardenLoading });
       setInitialSyncReady(false);
       setReadyUserId(null);
       return;
     }
 
     if (!userId) {
+      logGardenSync("orchestrator.initialization-skipped", { reason: "no-authenticated-user" }, "warn");
       initializedUserRef.current = null;
       verifiedAccountOwnerUserRef.current = null;
       initialSyncStartedForUserRef.current = null;
@@ -202,6 +237,7 @@ export function useGardenAutoSync({
     needsPushRef.current = false;
     initializedUserRef.current = userId;
     verifiedAccountOwnerUserRef.current = null;
+    logGardenSync("account.ownership-check.started", { ownerMarkerKeyAvailable: true });
     initialSyncStartedForUserRef.current = null;
     previousChangeVersionRef.current = localChangeVersion;
     let active = true;
@@ -210,9 +246,12 @@ export function useGardenAutoSync({
       try {
         const owner = await getMetaValue<unknown>(ACCOUNT_OWNER_META_KEY);
 
+        logGardenSync("account.ownership-check.completed", {
+          ownerMarkerPresent: typeof owner === "string",
+          ownerMatchesSession: owner === userId,
+        });
         if (active && typeof owner === "string" && owner !== userId) {
-          logGardenSync("account.ownership-mismatch", {}, "error");
-          logGardenSync("account.ownership-check-failed", {}, "error");
+          logGardenSync("account.ownership-mismatch", { action: "sync-blocked-to-protect-local-data" }, "error");
           setAccountMismatch(true);
           setInitialSyncReady(false);
           setReadyUserId(null);
@@ -222,7 +261,12 @@ export function useGardenAutoSync({
         if (active && owner !== userId) {
           await setMetaValue(ACCOUNT_OWNER_META_KEY, userId);
         }
-      } catch {
+      } catch (error) {
+        logGardenSync("account.ownership-check-failed", {
+          error: error instanceof Error ? error.message : "IndexedDB metadata read/write failed",
+          active,
+          retryRequiresReload: true,
+        }, "error");
         if (active) {
           // Fail closed: never upload a local garden if its account ownership
           // cannot be established reliably.
@@ -249,13 +293,17 @@ export function useGardenAutoSync({
         ) {
           setLastSyncedAt(stored);
         }
-      } catch {
+      } catch (error) {
+        logGardenSync("account.last-sync-marker-read-failed", {
+          error: error instanceof Error ? error.message : "unknown",
+        }, "warn");
         // A missing local sync marker must never block local app usage.
       }
 
       if (active) {
         setReadyUserId(userId);
         setInitialSyncReady(true);
+        logGardenSync("account.sync-ready", { accountOwnerVerified: true });
       }
     })();
 
@@ -353,6 +401,10 @@ export function useGardenAutoSync({
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("online", handleOnline);
 
+    logGardenSync("orchestrator.listeners-attached", {
+      intervalMs: 60_000,
+      triggers: "focus,visibilitychange,online,interval",
+    });
     const intervalId = window.setInterval(refreshIfDue, 60_000);
 
     return () => {
