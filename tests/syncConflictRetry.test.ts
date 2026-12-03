@@ -5,11 +5,22 @@ import {
   syncPlantsWithCloud,
 } from "../src/features/garden/sync/syncRepository.ts";
 
+function workerHealthResponse(): Response {
+  return Response.json({
+    ok: true,
+    database: true,
+    schemaReady: true,
+    missingColumns: [],
+    workerBuild: "phone-sync-schema-health-v2",
+  });
+}
+
 test("retries a retryable concurrent sync conflict", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
 
-  globalThis.fetch = (async () => {
+  globalThis.fetch = (async input => {
+    if (input === "/api/health") return workerHealthResponse();
     calls += 1;
 
     if (calls === 1) {
@@ -43,7 +54,8 @@ test("does not retry a non-retryable conflict", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
 
-  globalThis.fetch = (async () => {
+  globalThis.fetch = (async input => {
+    if (input === "/api/health") return workerHealthResponse();
     calls += 1;
     return Response.json(
       { error: "Conflict" },
