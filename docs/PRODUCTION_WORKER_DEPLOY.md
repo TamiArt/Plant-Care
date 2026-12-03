@@ -31,6 +31,6 @@ Do not add these secrets merely to make routine CI green or to enable the Cloudf
 
 The Worker deploy command publishes code only. It does **not** run `wrangler d1 migrations apply` and does not alter plant, photo, account, or Blob records.
 
-The Worker health endpoint performs a read-only check of required columns in `app_users`, `plants`, and `plant_photos`, and checks that the photo tombstone trigger `mark_removed_plant_photos` exists while legacy hard-delete triggers are absent. If required schema elements are missing, the frontend stops synchronization before uploading or merging garden data.
+The Worker health endpoint performs a read-only check of required Better Auth tables, required columns in `app_users`, `plants`, and `plant_photos`, and checks that the photo tombstone trigger `mark_removed_plant_photos` exists while legacy hard-delete triggers are absent. If required schema elements are missing, the frontend stops synchronization before uploading or merging garden data.
 
 This check does not repair or migrate the database. Review and apply the existing SQL migrations to the existing `plantcare-db` database only through a separately confirmed migration process with an appropriate backup/rollback plan. In particular, verify both `0004_*` migration files and the later photo tombstone migrations in the production migration history. Never apply migrations blindly as part of Worker deployment.
