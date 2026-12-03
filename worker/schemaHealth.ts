@@ -26,6 +26,11 @@ export const FORBIDDEN_D1_TRIGGERS = {
 
 export type D1SchemaColumns = Record<string, readonly string[]>;
 
+export function findMissingD1Tables(actual: readonly string[]): string[] {
+  const existing = new Set(actual);
+  return REQUIRED_D1_TABLES.filter(table => !existing.has(table));
+}
+
 export function findMissingD1Columns(
   actual: D1SchemaColumns,
 ): string[] {
@@ -74,7 +79,7 @@ export async function inspectD1Schema(db: D1Database): Promise<{
   ]);
   const actual = Object.fromEntries(entries) as D1SchemaColumns;
   const existingTables = new Set(tableResult.results.map(table => table.name));
-  const missingTables = REQUIRED_D1_TABLES.filter(table => !existingTables.has(table));
+  const missingTables = findMissingD1Tables([...existingTables]);
   const missingColumns = findMissingD1Columns(actual);
   const { missingTriggers, unsafeTriggers } = findD1TriggerIssues(
     triggerResult.results.map(trigger => trigger.name),
