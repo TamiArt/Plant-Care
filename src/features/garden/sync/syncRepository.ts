@@ -320,19 +320,25 @@ export async function syncPlantsWithCloud(
   let response: Response | undefined;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    response = await fetch(
-      `${API_BASE_URL}/sync/plants`,
-      {
-        method: "POST",
-        credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
+    try {
+      response = await fetch(
+        `${API_BASE_URL}/sync/plants`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ plants: localPlants }),
         },
-        body: JSON.stringify({
-          plants: localPlants,
-        }),
-      },
-    );
+      );
+    } catch (error) {
+      logGardenSync("push.network-error", {
+        requestId,
+        attempt: attempt + 1,
+        durationMs: Date.now() - startedAt,
+        error: error instanceof Error ? error.message : "network error",
+      }, "error");
+      throw error;
+    }
 
     logGardenSync("push.response", {
       requestId,
@@ -416,15 +422,25 @@ export async function getPlantsFromCloud(): Promise<CloudSyncResult> {
   const startedAt = Date.now();
   const requestId = crypto.randomUUID?.() ?? `pull-${startedAt}`;
   logGardenSync("pull.started", { requestId, endpoint: `${API_BASE_URL}/sync/plants` });
-  const response = await fetch(
-    `${API_BASE_URL}/sync/plants`,
-    {
-      method: "GET",
-      credentials: "include",
-      cache: "no-store",
-      headers: { Accept: "application/json" },
-    },
-  );
+  let response: Response;
+  try {
+    response = await fetch(
+      `${API_BASE_URL}/sync/plants`,
+      {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      },
+    );
+  } catch (error) {
+    logGardenSync("pull.network-error", {
+      requestId,
+      durationMs: Date.now() - startedAt,
+      error: error instanceof Error ? error.message : "network error",
+    }, "error");
+    throw error;
+  }
 
   if (!response.ok) {
     const message = await readError(response);
