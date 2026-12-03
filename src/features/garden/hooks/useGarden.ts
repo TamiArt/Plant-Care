@@ -1,3 +1,4 @@
+import { logGardenSync } from "../sync/syncLogger";
 import {
   useCallback,
   useEffect,
@@ -465,6 +466,7 @@ export function useGarden() {
           const localRecords =
             await getAllPlantRecords();
 
+          logGardenSync("garden.push.snapshot-loaded", { localPlantCount: localRecords.length });
           const result =
             await syncGarden(
               localRecords,
@@ -486,6 +488,11 @@ export function useGarden() {
             ),
           );
 
+          logGardenSync("garden.push.persisted", {
+            confirmedPlantCount: persistedPlants.length,
+            visiblePlantCount: persistedPlants.filter(plant => plant.deletedAt === null).length,
+            syncedAt: result.syncedAt,
+          });
           setLastSyncedAt(
             result.syncedAt,
           );
@@ -506,6 +513,7 @@ export function useGarden() {
               error,
             );
 
+          logGardenSync("garden.push.apply-failed", { error: message }, "error");
           setSyncStatus(
             "error",
           );
@@ -540,13 +548,19 @@ export function useGarden() {
 
       try {
         const remote = await getPlantsFromCloud();
+        logGardenSync("garden.pull.snapshot-received", { remotePlantCount: remote.plants.length });
         const persistedPlants = await replaceAllPlantRecords(remote.plants);
 
         setPlants(
           persistedPlants.filter(plant => plant.deletedAt === null),
         );
 
+        logGardenSync("garden.pull.records-persisted", {
+          persistedPlantCount: persistedPlants.length,
+          visiblePlantCount: persistedPlants.filter(plant => plant.deletedAt === null).length,
+        });
         await downloadMissingPhotos(persistedPlants);
+        logGardenSync("garden.pull.photos-download-completed");
 
         setLastSyncedAt(remote.syncedAt);
         setSyncStatus("synced");
@@ -554,6 +568,7 @@ export function useGarden() {
         return { ok: true, syncedAt: remote.syncedAt };
       } catch (error) {
         const message = errorMessage(error);
+        logGardenSync("garden.pull.apply-failed", { error: message }, "error");
         setSyncStatus("error");
         setSyncError(message);
         return { ok: false, error: message };
