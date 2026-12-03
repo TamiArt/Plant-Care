@@ -37,7 +37,7 @@ These are not yet confirmed for the seven photos. The read-only pair-level diagn
 
 - Re-checks auth session state on focus, pageshow and visibility changes; explicitly includes session cookies and logs only safe response metadata.
 - Makes Worker/D1 compatibility a hard precondition before plant sync.
-- Checks required D1 columns and photo deletion trigger definitions without reading user rows.
+- Checks required Better Auth tables, D1 columns and photo deletion trigger definitions without reading user rows.
 - Returns missing columns/triggers from the read-only photo diagnostics endpoint.
 - Keeps all writes, migrations and photo repair/rebinding out of the diagnostic path.
 
