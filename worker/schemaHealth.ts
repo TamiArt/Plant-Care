@@ -14,6 +14,8 @@ export const REQUIRED_D1_COLUMNS = {
   ],
 } as const;
 
+export const REQUIRED_D1_TABLES = ["user", "session", "account", "verification"] as const;
+
 export const REQUIRED_D1_TRIGGERS = {
   plants: ["mark_removed_plant_photos"],
 } as const;
@@ -56,25 +58,30 @@ export function findD1TriggerIssues(actual: readonly string[]): {
 
 export async function inspectD1Schema(db: D1Database): Promise<{
   ready: boolean;
+  missingTables: string[];
   missingColumns: string[];
   missingTriggers: string[];
   unsafeTriggers: string[];
 }> {
   const tables = Object.keys(REQUIRED_D1_COLUMNS);
-  const [entries, triggerResult] = await Promise.all([
+  const [entries, triggerResult, tableResult] = await Promise.all([
     Promise.all(tables.map(async table => {
       const result = await db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all<{ name: string }>();
       return [table, result.results.map(column => column.name)] as const;
     })),
     db.prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = 'plants'").all<{ name: string }>(),
+    db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all<{ name: string }>(),
   ]);
   const actual = Object.fromEntries(entries) as D1SchemaColumns;
+  const existingTables = new Set(tableResult.results.map(table => table.name));
+  const missingTables = REQUIRED_D1_TABLES.filter(table => !existingTables.has(table));
   const missingColumns = findMissingD1Columns(actual);
   const { missingTriggers, unsafeTriggers } = findD1TriggerIssues(
     triggerResult.results.map(trigger => trigger.name),
   );
   return {
-    ready: missingColumns.length === 0 && missingTriggers.length === 0 && unsafeTriggers.length === 0,
+    ready: missingTables.length === 0 && missingColumns.length === 0 && missingTriggers.length === 0 && unsafeTriggers.length === 0,
+    missingTables: [...missingTables],
     missingColumns,
     missingTriggers,
     unsafeTriggers,
