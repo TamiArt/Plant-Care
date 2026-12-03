@@ -1,5 +1,6 @@
 import type { PhotoEnv } from "./photoTypes";
 import { requirePhotoUser } from "./photoAuth";
+import { inspectD1Schema } from "../schemaHealth";
 
 interface PlantPhotoReferences {
   id: string;
@@ -125,6 +126,19 @@ export async function handleGetPhotoSyncDiagnostics(
   const user = await requirePhotoUser(request, env);
   if (!user) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const schema = await inspectD1Schema(env.DB);
+  if (!schema.ready) {
+    return Response.json({
+      ok: false,
+      error: "Облачная база PlantCare требует обновления структуры. Данные не изменялись.",
+      code: "schema_migration_required",
+      missingColumns: schema.missingColumns,
+    }, {
+      status: 503,
+      headers: { "Cache-Control": "private, no-store" },
+    });
   }
 
   const [plantsResult, photosResult] = await Promise.all([
