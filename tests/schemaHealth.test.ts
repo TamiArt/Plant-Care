@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findD1TriggerIssues, findMissingD1Columns, findMissingD1Tables, REQUIRED_D1_COLUMNS } from "../worker/schemaHealth.ts";
+import {
+  findD1TriggerIssues,
+  findDuplicateMigrationVersions,
+  findLikelyD1Migrations,
+  findMissingD1Columns,
+  findMissingD1Tables,
+  findPendingD1Migrations,
+  normalizeMigrationName,
+  REQUIRED_D1_COLUMNS,
+} from "../worker/schemaHealth.ts";
 
 test("accepts a schema containing every column used by sync and photo APIs", () => {
   const actual = Object.fromEntries(
@@ -47,4 +56,41 @@ test("requires the tombstone trigger and rejects legacy hard-delete triggers", (
 test("detects missing Better Auth tables without reading account records", () => {
   assert.deepEqual(findMissingD1Tables(["user", "session"]), ["account", "verification"]);
   assert.deepEqual(findMissingD1Tables(["user", "session", "account", "verification"]), []);
+});
+
+
+test("maps missing production schema elements to the existing migration files", () => {
+  assert.deepEqual(findLikelyD1Migrations(
+    ["plants.photo_ids", "plants.deleted_photo_ids", "plants.misting_enabled", "plants.supplemental_light", "plant_photos.deleted_at"],
+    ["mark_removed_plant_photos"],
+    ["cleanup_replaced_plant_photo"],
+  ), [
+    "0003_photo_gallery.sql",
+    "0004_photo_deletion_tombstones.sql",
+    "0004_care_preferences.sql",
+    "0006_photo_deletion_timestamp.sql",
+    "0005_preserve_deleted_photo_tombstones.sql",
+  ]);
+});
+
+test("reads migration names with or without the SQL extension", () => {
+  assert.equal(normalizeMigrationName("0003_photo_gallery"), "0003_photo_gallery.sql");
+  assert.deepEqual(findPendingD1Migrations([
+    "0001_initial",
+    "0002_photo_blob.sql",
+    "0003_photo_gallery.sql",
+  ]), [
+    "0004_care_preferences.sql",
+    "0004_photo_deletion_tombstones.sql",
+    "0005_preserve_deleted_photo_tombstones.sql",
+    "0006_photo_deletion_timestamp.sql",
+  ]);
+});
+
+test("flags duplicate numeric migration prefixes without renaming applied migrations", () => {
+  assert.deepEqual(findDuplicateMigrationVersions([
+    "0001_initial.sql",
+    "0004_care_preferences.sql",
+    "0004_photo_deletion_tombstones.sql",
+  ]), ["0004: 0004_care_preferences.sql, 0004_photo_deletion_tombstones.sql"]);
 });
