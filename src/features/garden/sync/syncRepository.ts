@@ -71,6 +71,9 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       const migrationSafetyWarnings = Array.isArray(record.migrationSafetyWarnings)
         ? record.migrationSafetyWarnings.filter((item): item is string => typeof item === "string")
         : [];
+      const diagnosticStage = typeof record.diagnosticStage === "string" ? record.diagnosticStage : null;
+      const diagnosticErrorCode = typeof record.errorCode === "string" ? record.errorCode : null;
+      const diagnosticErrorName = typeof record.errorName === "string" ? record.errorName : null;
       const duplicateMigrationVersions = Array.isArray(record.duplicateMigrationVersions)
         ? record.duplicateMigrationVersions.filter((item): item is string => typeof item === "string")
         : [];
@@ -100,6 +103,9 @@ async function probeWorkerRuntime(force = false): Promise<void> {
         migrationLedgerWarning,
         migrationSafetyWarnings: migrationSafetyWarnings.join(" | ") || null,
         duplicateMigrationVersions: duplicateMigrationVersions.join(" | ") || null,
+        diagnosticStage,
+        diagnosticErrorCode,
+        diagnosticErrorName,
         workerBuild,
         expectedBuild,
         buildMatches: workerBuild === expectedBuild,
@@ -107,8 +113,10 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       }, healthy ? "info" : "error");
 
       if (!healthy) {
-        const reason = !response.ok
-          ? "health-endpoint-http-error"
+        const reason = diagnosticErrorCode === "worker_health_check_failed"
+          ? "worker-health-check-failed"
+          : !response.ok
+            ? "health-endpoint-http-error"
           : record.database !== true
             ? "database-unavailable"
             : workerBuild !== expectedBuild
@@ -137,6 +145,9 @@ async function probeWorkerRuntime(force = false): Promise<void> {
           migrationLedgerWarning,
           migrationSafetyWarnings: migrationSafetyWarnings.join(" | ") || null,
           duplicateMigrationVersions: duplicateMigrationVersions.join(" | ") || null,
+          diagnosticStage,
+          diagnosticErrorCode,
+          diagnosticErrorName,
         }, "error");
 
         if (reason === "database-schema-incomplete") {
@@ -159,6 +170,11 @@ async function probeWorkerRuntime(force = false): Promise<void> {
           ].filter(Boolean);
           throw new Error(
             `Облачная база PlantCare не соответствует версии приложения. ${diagnosticSections.join("\n\n")}`,
+          );
+        }
+        if (reason === "worker-health-check-failed") {
+          throw new Error(
+            `Worker подключился к D1, но не смог завершить проверку структуры базы. Этап: ${diagnosticStage ?? "не определён"}; код: ${diagnosticErrorCode ?? "не определён"}; тип ошибки: ${diagnosticErrorName ?? "не определён"}. Локальные данные и фотографии не отправлялись.`,
           );
         }
         if (reason === "worker-build-mismatch") {
