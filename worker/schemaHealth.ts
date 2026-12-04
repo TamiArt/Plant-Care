@@ -116,6 +116,7 @@ export async function inspectD1Schema(db: D1Database): Promise<{
   pendingMigrations: string[];
   likelyMigrations: string[];
   migrationLedgerWarning: string | null;
+  migrationSafetyWarnings: string[];
 }> {
   const tables = Object.keys(REQUIRED_D1_COLUMNS);
   const [entries, triggerResult, tableResult] = await Promise.all([
@@ -154,6 +155,9 @@ export async function inspectD1Schema(db: D1Database): Promise<{
     missingTriggers,
     unsafeTriggers,
   );
+  const migrationSafetyWarnings = pendingMigrations.includes("0002_photo_blob.sql")
+    ? ["0002_photo_blob.sql содержит DROP TABLE IF EXISTS plant_photos. Не запускайте эту миграцию повторно на рабочей базе: сначала требуется отдельная проверка истории и резервная копия."]
+    : [];
 
   return {
     ready: missingTables.length === 0 && missingColumns.length === 0 && missingTriggers.length === 0 && unsafeTriggers.length === 0,
@@ -166,5 +170,6 @@ export async function inspectD1Schema(db: D1Database): Promise<{
     pendingMigrations,
     likelyMigrations,
     migrationLedgerWarning,
+    migrationSafetyWarnings,
   };
 }
