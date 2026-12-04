@@ -200,7 +200,9 @@ export async function inspectD1Schema(db: D1Database): Promise<{
       )
     : [];
   const migrationSafetyWarnings = [
-    "В worker/migrations/0002_photo_blob.sql есть DROP TABLE IF EXISTS plant_photos. Стандартный запуск Wrangler применит все ожидающие миграции, включая 0002, и может удалить облачные фотографии. Не запускайте wrangler d1 migrations apply и не выполняйте 0002 вручную до отдельного плана сохранения данных и проверенной резервной копии.",
+    pendingMigrations.includes("0002_photo_blob.sql")
+      ? "Миграция 0002_photo_blob.sql всё ещё числится ожидающей и содержит DROP TABLE IF EXISTS plant_photos. Общий запуск wrangler d1 migrations apply выполнит её вместе с остальными ожидающими миграциями и может удалить облачные фотографии. Не запускайте эту команду и не выполняйте 0002 вручную до отдельного плана сохранения данных и проверенной резервной копии."
+      : "Миграция 0002_photo_blob.sql содержит DROP TABLE IF EXISTS plant_photos. Не запускайте её повторно вручную на рабочей базе без отдельного плана сохранения данных и проверенной резервной копии.",
     ...migrationLedgerConflicts,
   ];
   const migrationExecutionBlocked =
