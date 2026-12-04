@@ -156,6 +156,7 @@ export function DataSheet({
     setPhotoDiagnosticsError("");
     setDiagnosticCopyStatus("");
     setPhotoDiagnostics(null);
+    setLocalPhotoDiagnostics(null);
     let localChecked = false;
     let localError: string | null = null;
 
