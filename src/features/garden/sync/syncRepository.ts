@@ -77,6 +77,10 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       const duplicateMigrationVersions = Array.isArray(record.duplicateMigrationVersions)
         ? record.duplicateMigrationVersions.filter((item): item is string => typeof item === "string")
         : [];
+      const migrationLedgerConflicts = Array.isArray(record.migrationLedgerConflicts)
+        ? record.migrationLedgerConflicts.filter((item): item is string => typeof item === "string")
+        : [];
+      const migrationExecutionBlocked = record.migrationExecutionBlocked === true;
       const healthy = response.ok &&
         record.ok === true &&
         record.database === true &&
@@ -103,6 +107,8 @@ async function probeWorkerRuntime(force = false): Promise<void> {
         migrationLedgerWarning,
         migrationSafetyWarnings: migrationSafetyWarnings.join(" | ") || null,
         duplicateMigrationVersions: duplicateMigrationVersions.join(" | ") || null,
+        migrationLedgerConflicts: migrationLedgerConflicts.join(" | ") || null,
+        migrationExecutionBlocked,
         diagnosticStage,
         diagnosticErrorCode,
         diagnosticErrorName,
@@ -145,6 +151,8 @@ async function probeWorkerRuntime(force = false): Promise<void> {
           migrationLedgerWarning,
           migrationSafetyWarnings: migrationSafetyWarnings.join(" | ") || null,
           duplicateMigrationVersions: duplicateMigrationVersions.join(" | ") || null,
+          migrationLedgerConflicts: migrationLedgerConflicts.join(" | ") || null,
+          migrationExecutionBlocked,
           diagnosticStage,
           diagnosticErrorCode,
           diagnosticErrorName,
@@ -164,7 +172,11 @@ async function probeWorkerRuntime(force = false): Promise<void> {
               ? `В истории D1 отмечены применёнными: ${appliedMigrations.join(", ") || "нет записей"}. Ожидают применения по журналу: ${pendingMigrations.join(", ") || "нет"}.`
               : migrationLedgerWarning ?? "История миграций D1 недоступна.",
             ...duplicateMigrationVersions.map(item => `Предупреждение о нумерации миграций D1: ${item}. Нужно проверить порядок файлов в Wrangler, не переименовывая уже применённые миграции.`),
+            ...migrationLedgerConflicts,
             ...migrationSafetyWarnings,
+            migrationExecutionBlocked
+              ? "Автоматическое применение миграций заблокировано диагностикой безопасности. Не запускайте wrangler d1 migrations apply: сначала требуется сверить фактическую схему, журнал D1 и содержимое облачной галереи."
+              : "",
             "Фотографии в IndexedDB этого устройства не изменялись. Проверка облачной схемы не читает и не удаляет локальные Blob.",
             "Синхронизация растений и передача фотографий остановлены до безопасного согласования D1.",
           ].filter(Boolean);
