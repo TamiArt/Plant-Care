@@ -40,6 +40,20 @@ If diagnostics show `plant_photos.photo_blob` and the legacy `cleanup_replaced_p
 
 Do not run `wrangler d1 migrations apply`, do not execute `0002_photo_blob.sql` manually, and do not edit `d1_migrations` to mark a migration applied until the actual table structure, cloud photo row count, binary storage, and a verified backup have been reconciled. Local IndexedDB photos and cloud D1 photo blobs are separate stores.
 
+## Browser authentication and VPN diagnostics
+
+The web application uses the same-origin Vercel application URL for the browser session and routes authentication requests to the Worker. A VPN can affect reachability, routing, IP reputation checks, or browser privacy behavior, but it cannot explain a D1 schema/ledger mismatch.
+
+When the console reports `auth.session-fetch.completed` with `sessionState: "no-active-session"`, the session endpoint returned no active session. This is different from `request-failed`, which indicates that the request itself failed. The diagnostic also records only the browser's `navigator.onLine` and `navigator.cookieEnabled` flags; it never reads or logs cookie values, authorization headers, email addresses, or session tokens.
+
+For a controlled comparison, open the same production URL in a normal browser window:
+1. Keep the same browser profile and do not clear site data.
+2. Compare once with the VPN enabled and once with it disabled, if disabling it is safe and permitted on the network.
+3. If only the VPN-enabled attempt fails, inspect browser Network details for the `/api/auth/get-session` request: status code, whether it was blocked, and whether the response is a Vercel/Worker response. Do not share request headers, cookies, or tokens.
+4. If both attempts return a successful empty session response, investigate session cookie creation/scope and Better Auth configuration rather than D1 migrations.
+
+A VPN comparison is diagnostic only. Do not change authentication secrets, trusted origins, cookie settings, or production environment variables without evidence from the request/response.
+
 ## Safe next investigation
 
 1. Read `/api/health` and the in-app copied report.
