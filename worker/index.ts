@@ -21,7 +21,7 @@ export interface Env extends AuthEnv {
 }
 
 // Bump this marker when a production Worker change needs runtime verification.
-const WORKER_BUILD = "phone-sync-schema-health-v2";
+const WORKER_BUILD = "phone-sync-diagnostics-v3";
 
 function json(
   data: unknown,
@@ -217,6 +217,12 @@ export default {
           missingColumns: schema.missingColumns,
           missingTriggers: schema.missingTriggers,
           unsafeTriggers: schema.unsafeTriggers,
+          migrationLedgerAvailable: schema.migrationLedgerAvailable,
+          appliedMigrations: schema.appliedMigrations,
+          pendingMigrations: schema.pendingMigrations,
+          likelyMigrations: schema.likelyMigrations,
+          migrationLedgerWarning: schema.migrationLedgerWarning,
+          migrationSafetyWarnings: schema.migrationSafetyWarnings,
           workerBuild: WORKER_BUILD,
           capabilities: ["sync-plants-get", "sync-plants-post", "photo-diagnostics", "photo-binary"],
           timestamp: new Date().toISOString(),
