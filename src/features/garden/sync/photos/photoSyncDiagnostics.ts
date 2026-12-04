@@ -47,6 +47,15 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
     let missingColumns: string[] = [];
     let missingTriggers: string[] = [];
     let unsafeTriggers: string[] = [];
+    let appliedMigrations: string[] = [];
+    let pendingMigrations: string[] = [];
+    let likelyMigrations: string[] = [];
+    let migrationLedgerAvailable = false;
+    let migrationLedgerWarning: string | null = null;
+    let migrationSafetyWarnings: string[] = [];
+    let duplicateMigrationVersions: string[] = [];
+    let diagnosticStage: string | null = null;
+    let diagnosticErrorName: string | null = null;
     try {
       const body: unknown = await response.json();
       if (typeof body === "object" && body !== null) {
@@ -64,6 +73,27 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
         if ("unsafeTriggers" in body && Array.isArray(body.unsafeTriggers)) {
           unsafeTriggers = body.unsafeTriggers.filter((item): item is string => typeof item === "string");
         }
+        if ("appliedMigrations" in body && Array.isArray(body.appliedMigrations)) {
+          appliedMigrations = body.appliedMigrations.filter((item): item is string => typeof item === "string");
+        }
+        if ("pendingMigrations" in body && Array.isArray(body.pendingMigrations)) {
+          pendingMigrations = body.pendingMigrations.filter((item): item is string => typeof item === "string");
+        }
+        if ("likelyMigrations" in body && Array.isArray(body.likelyMigrations)) {
+          likelyMigrations = body.likelyMigrations.filter((item): item is string => typeof item === "string");
+        }
+        migrationLedgerAvailable = "migrationLedgerAvailable" in body && body.migrationLedgerAvailable === true;
+        if ("migrationLedgerWarning" in body && typeof body.migrationLedgerWarning === "string") {
+          migrationLedgerWarning = body.migrationLedgerWarning;
+        }
+        if ("migrationSafetyWarnings" in body && Array.isArray(body.migrationSafetyWarnings)) {
+          migrationSafetyWarnings = body.migrationSafetyWarnings.filter((item): item is string => typeof item === "string");
+        }
+        if ("duplicateMigrationVersions" in body && Array.isArray(body.duplicateMigrationVersions)) {
+          duplicateMigrationVersions = body.duplicateMigrationVersions.filter((item): item is string => typeof item === "string");
+        }
+        if ("diagnosticStage" in body && typeof body.diagnosticStage === "string") diagnosticStage = body.diagnosticStage;
+        if ("errorName" in body && typeof body.errorName === "string") diagnosticErrorName = body.errorName;
       }
     } catch {
       // Keep the HTTP status as the fallback message.
@@ -79,6 +109,13 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
       missingTriggers: missingTriggers.join(",") || null,
       unsafeTriggerCount: unsafeTriggers.length,
       unsafeTriggers: unsafeTriggers.join(",") || null,
+      migrationLedgerAvailable,
+      appliedMigrations: appliedMigrations.join(",") || null,
+      pendingMigrations: pendingMigrations.join(",") || null,
+      likelyMigrations: likelyMigrations.join(",") || null,
+      migrationLedgerWarning,
+      migrationSafetyWarnings: migrationSafetyWarnings.join(" | ") || null,
+      duplicateMigrationVersions: duplicateMigrationVersions.join(" | ") || null,
       durationMs: Date.now() - startedAt,
       error: message,
     }, "error");
@@ -89,14 +126,23 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
         ...missingTriggers.map(trigger => `отсутствует trigger ${trigger}`),
         ...unsafeTriggers.map(trigger => `устаревший trigger ${trigger}`),
       ];
-      throw new Error(
-        schemaProblems.length
-          ? `${message} Проблемы схемы: ${schemaProblems.join("; ")}.`
-          : message,
-      );
+      const diagnosticSections = [
+        schemaProblems.length ? `Обнаружены проблемы: ${schemaProblems.join("; ")}.` : "",
+        likelyMigrations.length ? `Предположительно нужны миграции: ${likelyMigrations.join(", ")}.` : "",
+        migrationLedgerAvailable
+          ? `Применены по журналу: ${appliedMigrations.join(", ") || "нет записей"}. Ожидают применения: ${pendingMigrations.join(", ") || "нет"}.`
+          : migrationLedgerWarning ?? "Журнал миграций D1 недоступен.",
+        ...duplicateMigrationVersions.map(item => `Повторяется номер миграции D1: ${item}. Требуется проверить порядок применения.`),
+        ...migrationSafetyWarnings,
+        "Локальные фотографии IndexedDB этим запросом не читаются и не изменяются.",
+      ].filter(Boolean);
+      throw new Error(`${message} ${diagnosticSections.join("\n\n")} Синхронизация остановлена до проверки миграций.`);
     }
     if (code) {
-      throw new Error(`${message} Код диагностики: ${code}.`);
+      const stageDetails = diagnosticStage
+        ? ` Этап: ${diagnosticStage}; тип ошибки: ${diagnosticErrorName ?? "не определён"}.`
+        : "";
+      throw new Error(`${message} Код диагностики: ${code}.${stageDetails}`);
     }
     throw new Error(message);
   }

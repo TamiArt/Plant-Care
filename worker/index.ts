@@ -21,7 +21,7 @@ export interface Env extends AuthEnv {
 }
 
 // Bump this marker when a production Worker change needs runtime verification.
-const WORKER_BUILD = "phone-sync-schema-health-v2";
+const WORKER_BUILD = "phone-sync-diagnostics-v3";
 
 function json(
   data: unknown,
@@ -206,8 +206,10 @@ export default {
       request.method === "GET" &&
       (url.pathname === "/health" || url.pathname === "/api/health")
     ) {
+      let healthStage = "database-connectivity";
       try {
         await env.DB.prepare("SELECT 1").first();
+        healthStage = "schema-inspection";
         const schema = await inspectD1Schema(env.DB);
         return withCors(json({
           ok: true,
@@ -217,16 +219,27 @@ export default {
           missingColumns: schema.missingColumns,
           missingTriggers: schema.missingTriggers,
           unsafeTriggers: schema.unsafeTriggers,
+          migrationLedgerAvailable: schema.migrationLedgerAvailable,
+          appliedMigrations: schema.appliedMigrations,
+          pendingMigrations: schema.pendingMigrations,
+          likelyMigrations: schema.likelyMigrations,
+          migrationLedgerWarning: schema.migrationLedgerWarning,
+          migrationSafetyWarnings: schema.migrationSafetyWarnings,
+          duplicateMigrationVersions: schema.duplicateMigrationVersions,
           workerBuild: WORKER_BUILD,
           capabilities: ["sync-plants-get", "sync-plants-post", "photo-diagnostics", "photo-binary"],
           timestamp: new Date().toISOString(),
         }, { headers: { "Cache-Control": "no-store" } }), request);
       } catch (error) {
-        console.error("Worker schema health check failed:", error);
+        const errorName = error instanceof Error ? error.name : "UnknownError";
+        console.error("Worker schema health check failed:", { stage: healthStage, errorName, error });
         return withCors(json({
           ok: false,
-          database: false,
+          database: healthStage === "schema-inspection",
           schemaReady: false,
+          diagnosticStage: healthStage,
+          errorCode: "worker_health_check_failed",
+          errorName,
           workerBuild: WORKER_BUILD,
         }, { status: 500, headers: { "Cache-Control": "no-store" } }), request);
       }
@@ -374,7 +387,12 @@ export default {
       } catch (error) {
         console.error("Photo sync diagnostics failed:", error);
         return withCors(
-          json({ error: "Не удалось проверить состояние фотографий.", code: "photo_diagnostics_query_failed" }, { status: 500, headers: { "Cache-Control": "private, no-store" } }),
+          json({
+            error: "Не удалось проверить состояние фотографий.",
+            code: "photo_diagnostics_query_failed",
+            diagnosticStage: "photo-diagnostics-handler",
+            errorName: error instanceof Error ? error.name : "UnknownError",
+          }, { status: 500, headers: { "Cache-Control": "private, no-store" } }),
           request,
         );
       }

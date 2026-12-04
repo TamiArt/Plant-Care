@@ -24,7 +24,64 @@ export const FORBIDDEN_D1_TRIGGERS = {
   plants: ["cleanup_removed_plant_photos", "cleanup_replaced_plant_photo"],
 } as const;
 
+export const EXPECTED_D1_MIGRATIONS = [
+  "0001_initial.sql",
+  "0002_photo_blob.sql",
+  "0003_photo_gallery.sql",
+  "0004_care_preferences.sql",
+  "0004_photo_deletion_tombstones.sql",
+  "0005_preserve_deleted_photo_tombstones.sql",
+  "0006_photo_deletion_timestamp.sql",
+] as const;
+
+export const MIGRATION_HINTS: Record<string, string[]> = {
+  "plants.photo_ids": ["0003_photo_gallery.sql"],
+  "plants.deleted_photo_ids": ["0004_photo_deletion_tombstones.sql"],
+  "plants.misting_enabled": ["0004_care_preferences.sql"],
+  "plants.supplemental_light": ["0004_care_preferences.sql"],
+  "plant_photos.deleted_at": ["0006_photo_deletion_timestamp.sql"],
+  "mark_removed_plant_photos": ["0005_preserve_deleted_photo_tombstones.sql"],
+  "cleanup_removed_plant_photos": ["0003_photo_gallery.sql", "0005_preserve_deleted_photo_tombstones.sql"],
+  "cleanup_replaced_plant_photo": ["0003_photo_gallery.sql"],
+};
+
 export type D1SchemaColumns = Record<string, readonly string[]>;
+
+export function normalizeMigrationName(value: string): string {
+  const filename = value.split("/").pop() ?? value;
+  return filename.endsWith(".sql") ? filename : `${filename}.sql`;
+}
+
+export function findPendingD1Migrations(applied: readonly string[]): string[] {
+  const normalized = new Set(applied.map(normalizeMigrationName));
+  return EXPECTED_D1_MIGRATIONS.filter(name => !normalized.has(name));
+}
+
+export function findDuplicateMigrationVersions(names: readonly string[]): string[] {
+  const versions = new Map<string, string[]>();
+  for (const name of names) {
+    const version = (name.split("/").pop() ?? name).split("_")[0];
+    const group = versions.get(version) ?? [];
+    group.push(name);
+    versions.set(version, group);
+  }
+  return [...versions.entries()]
+    .filter(([, group]) => group.length > 1)
+    .map(([version, group]) => `${version}: ${group.join(", ")}`);
+}
+
+export function findLikelyD1Migrations(
+  missingColumns: readonly string[],
+  missingTriggers: readonly string[],
+  unsafeTriggers: readonly string[],
+): string[] {
+  const keys = [
+    ...missingColumns,
+    ...missingTriggers,
+    ...unsafeTriggers,
+  ];
+  return [...new Set(keys.flatMap(key => MIGRATION_HINTS[key] ?? []))].sort();
+}
 
 export function findMissingD1Tables(actual: readonly string[]): string[] {
   const existing = new Set(actual);
@@ -67,6 +124,13 @@ export async function inspectD1Schema(db: D1Database): Promise<{
   missingColumns: string[];
   missingTriggers: string[];
   unsafeTriggers: string[];
+  migrationLedgerAvailable: boolean;
+  appliedMigrations: string[];
+  pendingMigrations: string[];
+  likelyMigrations: string[];
+  migrationLedgerWarning: string | null;
+  migrationSafetyWarnings: string[];
+  duplicateMigrationVersions: string[];
 }> {
   const tables = Object.keys(REQUIRED_D1_COLUMNS);
   const [entries, triggerResult, tableResult] = await Promise.all([
@@ -84,11 +148,44 @@ export async function inspectD1Schema(db: D1Database): Promise<{
   const { missingTriggers, unsafeTriggers } = findD1TriggerIssues(
     triggerResult.results.map(trigger => trigger.name),
   );
+
+  let migrationLedgerAvailable = true;
+  let appliedMigrations: string[] = [];
+  let pendingMigrations: string[] = [];
+  let migrationLedgerWarning: string | null = null;
+  try {
+    const migrationResult = await db.prepare(
+      "SELECT name FROM d1_migrations ORDER BY id",
+    ).all<{ name: string }>();
+    appliedMigrations = migrationResult.results.map(row => normalizeMigrationName(row.name));
+    pendingMigrations = findPendingD1Migrations(appliedMigrations);
+  } catch {
+    migrationLedgerAvailable = false;
+    migrationLedgerWarning = "Не удалось прочитать таблицу истории d1_migrations. Сверьте историю миграций в Cloudflare D1; фактическая структура проверена отдельно.";
+  }
+
+  const likelyMigrations = findLikelyD1Migrations(
+    missingColumns,
+    missingTriggers,
+    unsafeTriggers,
+  );
+  const migrationSafetyWarnings = [
+    "В worker/migrations/0002_photo_blob.sql есть DROP TABLE IF EXISTS plant_photos. Не запускайте эту миграцию повторно или вручную на рабочей базе без отдельного плана сохранения облачных фото и проверенной резервной копии.",
+  ];
+  const duplicateMigrationVersions = findDuplicateMigrationVersions(EXPECTED_D1_MIGRATIONS);
+
   return {
     ready: missingTables.length === 0 && missingColumns.length === 0 && missingTriggers.length === 0 && unsafeTriggers.length === 0,
     missingTables: [...missingTables],
     missingColumns,
     missingTriggers,
     unsafeTriggers,
+    migrationLedgerAvailable,
+    appliedMigrations,
+    pendingMigrations,
+    likelyMigrations,
+    migrationLedgerWarning,
+    migrationSafetyWarnings,
+    duplicateMigrationVersions,
   };
 }

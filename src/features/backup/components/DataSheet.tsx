@@ -43,6 +43,15 @@ import {
   getPhotoSyncDiagnostics,
   type PhotoSyncDiagnostics,
 } from "../../garden/sync/photos/photoSyncDiagnostics";
+import {
+  getAllPlantPhotos,
+} from "../../garden/repository/gardenRepository";
+import {
+  getPlantPhotoIds,
+} from "../../garden/model/photos";
+import {
+  logGardenSync,
+} from "../../garden/sync/syncLogger";
 
 import {
   createBackup,
@@ -52,6 +61,14 @@ import {
   type PlantCareSettings,
   type BackupGlobalNote,
 } from "../backup";
+
+interface LocalPhotoStorageDiagnostics {
+  storedPhotoCount: number;
+  referencedPhotoCount: number;
+  missingLocalPhotoCount: number;
+  invalidBlobCount: number;
+  totalBlobBytes: number;
+}
 
 export interface DataSheetProps {
   plants: UserPlant[];
@@ -128,20 +145,65 @@ export function DataSheet({
     useState(false);
   const [photoDiagnosticsError, setPhotoDiagnosticsError] =
     useState("");
+  const [localPhotoDiagnostics, setLocalPhotoDiagnostics] =
+    useState<LocalPhotoStorageDiagnostics | null>(null);
+  const [diagnosticCopyStatus, setDiagnosticCopyStatus] =
+    useState("");
 
   const handlePhotoDiagnostics = async () => {
     if (photoDiagnosticsLoading || !authUser) return;
     setPhotoDiagnosticsLoading(true);
     setPhotoDiagnosticsError("");
+    setDiagnosticCopyStatus("");
+    setPhotoDiagnostics(null);
+    setLocalPhotoDiagnostics(null);
+    let localChecked = false;
+    let localError: string | null = null;
+
+    try {
+      const localPhotos = await getAllPlantPhotos();
+      const referencedPhotoIds = new Set(
+        plants.filter(plant => plant.deletedAt === null)
+          .flatMap(plant => getPlantPhotoIds(plant)),
+      );
+      const localPhotoIds = new Set(localPhotos.map(photo => photo.id));
+      const localSummary: LocalPhotoStorageDiagnostics = {
+        storedPhotoCount: localPhotos.length,
+        referencedPhotoCount: referencedPhotoIds.size,
+        missingLocalPhotoCount: [...referencedPhotoIds].filter(id => !localPhotoIds.has(id)).length,
+        invalidBlobCount: localPhotos.filter(photo => !(photo.blob instanceof Blob) || photo.blob.size <= 0).length,
+        totalBlobBytes: localPhotos.reduce((total, photo) => total + (photo.blob instanceof Blob ? photo.blob.size : 0), 0),
+      };
+      localChecked = true;
+      setLocalPhotoDiagnostics(localSummary);
+      logGardenSync("photo.local-indexeddb-diagnostics.completed", {
+        storedPhotoCount: localSummary.storedPhotoCount,
+        referencedPhotoCount: localSummary.referencedPhotoCount,
+        missingLocalPhotoCount: localSummary.missingLocalPhotoCount,
+        invalidBlobCount: localSummary.invalidBlobCount,
+        totalBlobBytes: localSummary.totalBlobBytes,
+      }, localSummary.missingLocalPhotoCount || localSummary.invalidBlobCount ? "warn" : "info");
+    } catch (error) {
+      localError = error instanceof Error ? error.message : "IndexedDB read failed";
+      setLocalPhotoDiagnostics(null);
+      logGardenSync("photo.local-indexeddb-diagnostics.failed", { error: localError }, "error");
+    }
+
     try {
       setPhotoDiagnostics(await getPhotoSyncDiagnostics());
+      if (localError) setPhotoDiagnosticsError(`Локальная проверка IndexedDB не выполнена: ${localError}`);
     } catch (error) {
       setPhotoDiagnostics(null);
-      setPhotoDiagnosticsError(
-        error instanceof Error
-          ? error.message
-          : "Не удалось проверить фотографии.",
-      );
+      const cloudError = error instanceof Error ? error.message : "Не удалось проверить фотографии.";
+      const message = localError
+        ? `Локальная проверка IndexedDB: ${localError}. Облачная проверка: ${cloudError}`
+        : cloudError;
+      setPhotoDiagnosticsError(message);
+      logGardenSync("photo.mobile-diagnostics.failed", {
+        localIndexedDbChecked: localChecked,
+        localIndexedDbError: localError,
+        error: cloudError,
+      }, "error");
     } finally {
       setPhotoDiagnosticsLoading(false);
     }
@@ -156,6 +218,34 @@ export function DataSheet({
     logoutError,
     setLogoutError,
   ] = useState("");
+
+  const handleCopyPhotoReport = async () => {
+    const report = {
+      generatedAt: new Date().toISOString(),
+      app: "PlantCare",
+      syncErrorPresent: Boolean(syncError),
+      photoDiagnosticsError: photoDiagnosticsError || null,
+      localIndexedDb: localPhotoDiagnostics,
+      cloudPhotoDiagnostics: photoDiagnostics ? {
+        checkedAt: photoDiagnostics.checkedAt,
+        checkedReferences: photoDiagnostics.checkedReferences,
+        confirmedReferences: photoDiagnostics.confirmedReferences,
+        issueCount: photoDiagnostics.issues.length,
+        issueCountsByStatus: photoDiagnostics.issues.reduce<Record<string, number>>((counts, issue) => {
+          counts[issue.status] = (counts[issue.status] ?? 0) + 1;
+          return counts;
+        }, {}),
+      } : null,
+      note: "Diagnostic report contains counts and schema metadata only; no plant names, email, credentials or photo Blob data.",
+    };
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
+      setDiagnosticCopyStatus("Отчёт скопирован. Его можно отправить для анализа.");
+    } catch {
+      setDiagnosticCopyStatus("Не удалось скопировать автоматически. Откройте консоль браузера и сохраните сообщения [PlantCare Sync].");
+      console.error("[PlantCare Sync] mobile-diagnostic-report", report);
+    }
+  };
 
   const handleLogout = async () => {
     if (logoutLoading) {
@@ -465,7 +555,7 @@ export function DataSheet({
                 Проверка фотографий
               </p>
               <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
-                Проверяет, подтверждены ли сервером ссылки на фотографии и совпадают ли они с записями галереи. Содержимое фотографий не загружается и не изменяется.
+                Проверка выполняется отдельно для двух хранилищ: сначала читает количество Blob в IndexedDB телефона, затем проверяет облачные записи и структуру D1. Фотографии не загружаются, не удаляются и не перепривязываются.
               </p>
               <button
                 type="button"
@@ -477,15 +567,49 @@ export function DataSheet({
                 {photoDiagnosticsLoading ? "Проверяем…" : "Проверить связи фотографий"}
               </button>
 
-              {photoDiagnosticsError && (
-                <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-700">
-                  {photoDiagnosticsError}
-                </p>
+              {localPhotoDiagnostics && (
+                <div className="mt-3 rounded-xl border border-border bg-secondary p-3">
+                  <p className="text-xs font-semibold text-foreground">1. Локальные фотографии — IndexedDB этого телефона</p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    Blob-файлов: {localPhotoDiagnostics.storedPhotoCount}. Ссылок из активных растений: {localPhotoDiagnostics.referencedPhotoCount}. Общий объём: {(localPhotoDiagnostics.totalBlobBytes / (1024 * 1024)).toFixed(2)} МБ.
+                  </p>
+                  <p className={`mt-1 text-xs font-medium ${localPhotoDiagnostics.missingLocalPhotoCount || localPhotoDiagnostics.invalidBlobCount ? "text-red-700" : "text-emerald-700"}`}>
+                    Не найдено локальных Blob: {localPhotoDiagnostics.missingLocalPhotoCount}. Пустых или некорректных Blob: {localPhotoDiagnostics.invalidBlobCount}.
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">Эта проверка только читает IndexedDB. Локальные фотографии остаются на телефоне.</p>
+                </div>
               )}
+
+              {photoDiagnosticsError && (
+                <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-relaxed text-red-800">
+                  {photoDiagnostics ? (
+                    <>
+                      <p className="font-semibold">Локальная проверка IndexedDB не завершена</p>
+                      <p className="mt-1 whitespace-pre-wrap break-words">{photoDiagnosticsError}</p>
+                      <p className="mt-2">Облачная галерея проверена успешно; требуется отдельно разобраться с чтением локального хранилища телефона.</p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-semibold">2. Облачная проверка не завершена</p>
+                      <p className="mt-1 whitespace-pre-wrap break-words">{photoDiagnosticsError}</p>
+                      <p className="mt-2 font-medium">Что это означает</p>
+                      <p className="mt-1">Ошибка относится к серверной базе D1 и её миграциям. Она не означает, что Blob-фотографии удалены из IndexedDB. Синхронизация остаётся заблокированной, пока структура базы не будет безопасно согласована.</p>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {(photoDiagnosticsError || localPhotoDiagnostics) && (
+                <button type="button" onClick={() => void handleCopyPhotoReport()} className="mt-2 w-full rounded-xl border border-border py-2 text-xs font-medium text-foreground">
+                  Скопировать технический отчёт
+                </button>
+              )}
+              {diagnosticCopyStatus && <p role="status" className="mt-2 text-xs text-muted-foreground">{diagnosticCopyStatus}</p>}
 
               {photoDiagnostics && (
                 <div className="mt-3 rounded-xl bg-secondary p-3">
-                  <p className="text-xs font-medium text-foreground">
+                  <p className="text-xs font-semibold text-foreground">2. Облачная галерея — D1</p>
+                  <p className="mt-1 text-xs font-medium text-foreground">
                     Проверено ссылок: {photoDiagnostics.checkedReferences}. Подтверждено: {photoDiagnostics.confirmedReferences}.
                   </p>
                   {photoDiagnostics.issues.length === 0 ? (

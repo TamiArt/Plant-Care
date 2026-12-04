@@ -22,11 +22,13 @@ test("frontend checks the exact deployed Worker build and D1 health before sync"
   const client = readFileSync("src/features/garden/sync/syncRepository.ts", "utf8");
   const worker = readFileSync("worker/index.ts", "utf8");
   assert.match(client, /\/health/);
-  assert.match(client, /phone-sync-schema-health-v2/);
+  assert.match(client, /phone-sync-diagnostics-v3/);
   assert.match(client, /worker\.runtime-version-mismatch/);
   assert.match(worker, /url\.pathname === "\/api\/health"/);
-  assert.match(worker, /phone-sync-schema-health-v2/);
+  assert.match(worker, /phone-sync-diagnostics-v3/);
   assert.match(worker, /database: true/);
+  assert.match(worker, /pendingMigrations: schema.pendingMigrations/);
+  assert.match(worker, /appliedMigrations: schema.appliedMigrations/);
 });
 
 test("photo sync reports membership diagnosis and binary upload/download outcomes", () => {
@@ -61,11 +63,15 @@ test("diagnostics do not include email, auth credentials or binary contents", ()
 test("sync is fail-closed when the deployed Worker or D1 schema is not verified", () => {
   const client = readFileSync("src/features/garden/sync/syncRepository.ts", "utf8");
   const worker = readFileSync("worker/index.ts", "utf8");
+  const mobileUi = readFileSync("src/features/backup/components/DataSheet.tsx", "utf8");
   assert.match(client, /schemaReady = record\.schemaReady === true/);
   assert.match(client, /throw new Error\(/);
   assert.match(client, /database-schema-incomplete/);
   assert.match(worker, /inspectD1Schema\(env\.DB\)/);
   assert.match(worker, /missingColumns: schema\.missingColumns/);
+  assert.match(worker, /migrationLedgerAvailable: schema\.migrationLedgerAvailable/);
+  assert.match(mobileUi, /photo\.local-indexeddb-diagnostics\.completed/);
+  assert.match(mobileUi, /Скопировать технический отчёт/);
 });
 
 test("auth session is rechecked when a mounted app returns to the foreground", () => {

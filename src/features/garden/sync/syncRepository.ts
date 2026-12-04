@@ -41,7 +41,7 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       const data: unknown = await response.json().catch(() => null);
       const record = isRecord(data) ? data : {};
       const workerBuild = typeof record.workerBuild === "string" ? record.workerBuild : null;
-      const expectedBuild = "phone-sync-schema-health-v2";
+      const expectedBuild = "phone-sync-diagnostics-v3";
       const schemaReady = record.schemaReady === true;
       const missingTables = Array.isArray(record.missingTables)
         ? record.missingTables.filter((item): item is string => typeof item === "string")
@@ -54,6 +54,28 @@ async function probeWorkerRuntime(force = false): Promise<void> {
         : [];
       const unsafeTriggers = Array.isArray(record.unsafeTriggers)
         ? record.unsafeTriggers.filter((item): item is string => typeof item === "string")
+        : [];
+      const appliedMigrations = Array.isArray(record.appliedMigrations)
+        ? record.appliedMigrations.filter((item): item is string => typeof item === "string")
+        : [];
+      const pendingMigrations = Array.isArray(record.pendingMigrations)
+        ? record.pendingMigrations.filter((item): item is string => typeof item === "string")
+        : [];
+      const likelyMigrations = Array.isArray(record.likelyMigrations)
+        ? record.likelyMigrations.filter((item): item is string => typeof item === "string")
+        : [];
+      const migrationLedgerAvailable = record.migrationLedgerAvailable === true;
+      const migrationLedgerWarning = typeof record.migrationLedgerWarning === "string"
+        ? record.migrationLedgerWarning
+        : null;
+      const migrationSafetyWarnings = Array.isArray(record.migrationSafetyWarnings)
+        ? record.migrationSafetyWarnings.filter((item): item is string => typeof item === "string")
+        : [];
+      const diagnosticStage = typeof record.diagnosticStage === "string" ? record.diagnosticStage : null;
+      const diagnosticErrorCode = typeof record.errorCode === "string" ? record.errorCode : null;
+      const diagnosticErrorName = typeof record.errorName === "string" ? record.errorName : null;
+      const duplicateMigrationVersions = Array.isArray(record.duplicateMigrationVersions)
+        ? record.duplicateMigrationVersions.filter((item): item is string => typeof item === "string")
         : [];
       const healthy = response.ok &&
         record.ok === true &&
@@ -74,6 +96,16 @@ async function probeWorkerRuntime(force = false): Promise<void> {
         missingTriggers: missingTriggers.join(",") || null,
         unsafeTriggerCount: unsafeTriggers.length,
         unsafeTriggers: unsafeTriggers.join(",") || null,
+        migrationLedgerAvailable,
+        appliedMigrations: appliedMigrations.join(",") || null,
+        pendingMigrations: pendingMigrations.join(",") || null,
+        likelyMigrations: likelyMigrations.join(",") || null,
+        migrationLedgerWarning,
+        migrationSafetyWarnings: migrationSafetyWarnings.join(" | ") || null,
+        duplicateMigrationVersions: duplicateMigrationVersions.join(" | ") || null,
+        diagnosticStage,
+        diagnosticErrorCode,
+        diagnosticErrorName,
         workerBuild,
         expectedBuild,
         buildMatches: workerBuild === expectedBuild,
@@ -81,8 +113,10 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       }, healthy ? "info" : "error");
 
       if (!healthy) {
-        const reason = !response.ok
-          ? "health-endpoint-http-error"
+        const reason = diagnosticErrorCode === "worker_health_check_failed"
+          ? "worker-health-check-failed"
+          : !response.ok
+            ? "health-endpoint-http-error"
           : record.database !== true
             ? "database-unavailable"
             : workerBuild !== expectedBuild
@@ -104,6 +138,16 @@ async function probeWorkerRuntime(force = false): Promise<void> {
           missingTriggers: missingTriggers.join(",") || null,
           unsafeTriggerCount: unsafeTriggers.length,
           unsafeTriggers: unsafeTriggers.join(",") || null,
+          migrationLedgerAvailable,
+          appliedMigrations: appliedMigrations.join(",") || null,
+          pendingMigrations: pendingMigrations.join(",") || null,
+          likelyMigrations: likelyMigrations.join(",") || null,
+          migrationLedgerWarning,
+          migrationSafetyWarnings: migrationSafetyWarnings.join(" | ") || null,
+          duplicateMigrationVersions: duplicateMigrationVersions.join(" | ") || null,
+          diagnosticStage,
+          diagnosticErrorCode,
+          diagnosticErrorName,
         }, "error");
 
         if (reason === "database-schema-incomplete") {
@@ -113,10 +157,24 @@ async function probeWorkerRuntime(force = false): Promise<void> {
             ...missingTriggers.map(trigger => `отсутствует trigger ${trigger}`),
             ...unsafeTriggers.map(trigger => `небезопасный старый trigger ${trigger}`),
           ];
+          const diagnosticSections = [
+            schemaProblems.length ? `Обнаружены проблемы: ${schemaProblems.join("; ")}.` : "",
+            likelyMigrations.length ? `По структуре предположительно нужны миграции: ${likelyMigrations.join(", ")}.` : "",
+            migrationLedgerAvailable
+              ? `В истории D1 отмечены применёнными: ${appliedMigrations.join(", ") || "нет записей"}. Ожидают применения по журналу: ${pendingMigrations.join(", ") || "нет"}.`
+              : migrationLedgerWarning ?? "История миграций D1 недоступна.",
+            ...duplicateMigrationVersions.map(item => `Предупреждение о нумерации миграций D1: ${item}. Нужно проверить порядок файлов в Wrangler, не переименовывая уже применённые миграции.`),
+            ...migrationSafetyWarnings,
+            "Фотографии в IndexedDB этого устройства не изменялись. Проверка облачной схемы не читает и не удаляет локальные Blob.",
+            "Синхронизация растений и передача фотографий остановлены до безопасного согласования D1.",
+          ].filter(Boolean);
           throw new Error(
-            schemaProblems.length
-              ? `Облачная база PlantCare не обновлена: ${schemaProblems.join("; ")}. Синхронизация приостановлена; локальные данные не отправлялись.`
-              : "Облачная база PlantCare не прошла проверку структуры. Синхронизация приостановлена; локальные данные не отправлялись.",
+            `Облачная база PlantCare не соответствует версии приложения. ${diagnosticSections.join("\n\n")}`,
+          );
+        }
+        if (reason === "worker-health-check-failed") {
+          throw new Error(
+            `Worker подключился к D1, но не смог завершить проверку структуры базы. Этап: ${diagnosticStage ?? "не определён"}; код: ${diagnosticErrorCode ?? "не определён"}; тип ошибки: ${diagnosticErrorName ?? "не определён"}. Локальные данные и фотографии не отправлялись.`,
           );
         }
         if (reason === "worker-build-mismatch") {

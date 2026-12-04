@@ -11,7 +11,7 @@ function workerHealthResponse(): Response {
     database: true,
     schemaReady: true,
     missingColumns: [],
-    workerBuild: "phone-sync-schema-health-v2",
+    workerBuild: "phone-sync-diagnostics-v3",
   });
 }
 

@@ -16,7 +16,7 @@ PlantCare has two independent production deployments:
 A successful frontend deployment alone does not confirm Worker deployment. Verify the Worker health endpoint after the Cloudflare build finishes:
 `https://plantcare-api.plantcare-tami.workers.dev/api/health`.
 
-The expected build marker is `phone-sync-schema-health-v2`. The response also reports `schemaReady`, missing required columns, and missing/unsafe photo tombstone triggers.
+The expected build marker is `phone-sync-diagnostics-v3`. The response also reports `schemaReady`, missing required columns, and missing/unsafe photo tombstone triggers.
 
 ## Legacy manual GitHub Actions workflow
 
