@@ -156,6 +156,9 @@ export function DataSheet({
     setPhotoDiagnosticsError("");
     setDiagnosticCopyStatus("");
     setPhotoDiagnostics(null);
+    let localChecked = false;
+    let localError: string | null = null;
+
     try {
       const localPhotos = await getAllPlantPhotos();
       const referencedPhotoIds = new Set(
@@ -170,6 +173,7 @@ export function DataSheet({
         invalidBlobCount: localPhotos.filter(photo => !(photo.blob instanceof Blob) || photo.blob.size <= 0).length,
         totalBlobBytes: localPhotos.reduce((total, photo) => total + (photo.blob instanceof Blob ? photo.blob.size : 0), 0),
       };
+      localChecked = true;
       setLocalPhotoDiagnostics(localSummary);
       logGardenSync("photo.local-indexeddb-diagnostics.completed", {
         storedPhotoCount: localSummary.storedPhotoCount,
@@ -178,17 +182,26 @@ export function DataSheet({
         invalidBlobCount: localSummary.invalidBlobCount,
         totalBlobBytes: localSummary.totalBlobBytes,
       }, localSummary.missingLocalPhotoCount || localSummary.invalidBlobCount ? "warn" : "info");
+    } catch (error) {
+      localError = error instanceof Error ? error.message : "IndexedDB read failed";
+      setLocalPhotoDiagnostics(null);
+      logGardenSync("photo.local-indexeddb-diagnostics.failed", { error: localError }, "error");
+    }
 
+    try {
       setPhotoDiagnostics(await getPhotoSyncDiagnostics());
+      if (localError) setPhotoDiagnosticsError(`Локальная проверка IndexedDB не выполнена: ${localError}`);
     } catch (error) {
       setPhotoDiagnostics(null);
-      const message = error instanceof Error
-        ? error.message
-        : "Не удалось проверить фотографии.";
+      const cloudError = error instanceof Error ? error.message : "Не удалось проверить фотографии.";
+      const message = localError
+        ? `Локальная проверка IndexedDB: ${localError}. Облачная проверка: ${cloudError}`
+        : cloudError;
       setPhotoDiagnosticsError(message);
       logGardenSync("photo.mobile-diagnostics.failed", {
-        localIndexedDbChecked: localPhotoDiagnostics !== null,
-        error: message,
+        localIndexedDbChecked: localChecked,
+        localIndexedDbError: localError,
+        error: cloudError,
       }, "error");
     } finally {
       setPhotoDiagnosticsLoading(false);
