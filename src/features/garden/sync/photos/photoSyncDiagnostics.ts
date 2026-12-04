@@ -132,7 +132,7 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
         ...migrationSafetyWarnings,
         "Локальные фотографии IndexedDB этим запросом не читаются и не изменяются.",
       ].filter(Boolean);
-      throw new Error(`${message} ${diagnosticSections.join(" ")} Синхронизация остановлена до проверки миграций.`);
+      throw new Error(`${message} ${diagnosticSections.join("\n\n")} Синхронизация остановлена до проверки миграций.`);
     }
     if (code) {
       throw new Error(`${message} Код диагностики: ${code}.`);
