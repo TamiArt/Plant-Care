@@ -223,6 +223,7 @@ export default {
           likelyMigrations: schema.likelyMigrations,
           migrationLedgerWarning: schema.migrationLedgerWarning,
           migrationSafetyWarnings: schema.migrationSafetyWarnings,
+          duplicateMigrationVersions: schema.duplicateMigrationVersions,
           workerBuild: WORKER_BUILD,
           capabilities: ["sync-plants-get", "sync-plants-post", "photo-diagnostics", "photo-binary"],
           timestamp: new Date().toISOString(),
