@@ -181,6 +181,15 @@ export async function getCurrentSession():
       },
     });
 
+  const browserOnline =
+    typeof navigator === "undefined"
+      ? null
+      : navigator.onLine;
+  const cookiesEnabled =
+    typeof navigator === "undefined"
+      ? null
+      : navigator.cookieEnabled;
+
   logGardenSync("auth.session-fetch.completed", {
     responseReceived: Boolean(data),
     userPresent: Boolean(data?.user),
@@ -192,6 +201,11 @@ export async function getCurrentSession():
         : data
           ? "incomplete-session-response"
           : "no-active-session",
+    // These browser capability flags help distinguish a missing session
+    // from a connectivity/cookie issue (including VPN or privacy extensions).
+    // Never inspect or log cookie values, headers, email or session tokens.
+    browserOnline,
+    cookiesEnabled,
     failed: Boolean(error),
     errorStatus: typeof error?.status === "number" ? error.status : null,
   }, error ? "error" : data?.user && data?.session ? "info" : "warn");

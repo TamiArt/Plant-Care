@@ -122,3 +122,16 @@ This causal chain matches the phone's exact diagnostic report and the current so
 ## Scope and limitations
 
 This audit is based on source files and the user's diagnostic output. It does not prove the exact live production D1 contents, Worker deployment version, Vercel routing configuration, browser cookie behavior, or whether an individual IndexedDB transaction on the phone succeeded. Those require read-only runtime evidence from the production endpoints and the affected device. No production data was changed.
+
+
+## Дополнение после сверки с актуальным main (2026-12-04)
+
+Актуальный `main` находится на `947849ac155721d8212f3c2b1163625210d848c6` и включает merge PR #48 (VPN-aware browser session diagnostics). Этот PR добавил диагностические признаки браузера, но не исправляет D1 schema mismatch и не снимает блокировку sync.
+
+Уточнение по Better Auth: в репозитории существует `worker/authMigration.ts` с функцией `runAuthMigrations()`, которая вызывает Better Auth `getMigrations()`/ `runMigrations()`. В индексируемом поиске не найден call site этой функции. Поэтому корректный вывод — механизм миграции существует, но его реальное место вызова/запуска не установлено; отсутствие таблиц нельзя объявлять доказанным только по содержимому `0001_initial.sql`. Необходимо проверить Worker bootstrap, scripts и deployment workflow.
+
+Уточнение по локальной legacy migration: подтверждено, что после прохода по массиву выполняется запись растений/фото и migration marker в одной IndexedDB transaction, а затем удаляется `plantcare_v1`. При этом элементы, которые не являются объектами, и записи без обязательных `id`/ `nickname` пропускаются без счётчика. Следовательно, риск потери именно таких пропущенных записей подтверждён.
+
+Уточнение по trigger sequence: `0005` создаёт trigger с обращением к `plant_photos.deleted_at`, а `0006` добавляет колонку. Это риск только если между этими миграциями допускаются writes или если порядок/применение прерывается; штатный rollout должен исключить пользовательские writes до завершения всей последовательности. Серверная guard нужна, чтобы этот инвариант не зависел только от поведения клиента.
+
+Сравнение refs показывает, что audit branch содержит один commit поверх merge-base `ce3afd4` и отстаёт от текущего main на четыре коммита. Ветка должна быть синхронизирована с актуальным main перед началом code fixes.
