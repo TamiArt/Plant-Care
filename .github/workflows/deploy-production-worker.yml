@@ -125,7 +125,7 @@ jobs:
                 console.error("Health endpoint returned invalid JSON");
                 process.exit(1);
               }
-              if (result.ok !== true || result.database !== true || result.schemaReady !== true || result.workerBuild !== "phone-sync-schema-health-v2") {
+              if (result.ok !== true || result.database !== true || result.schemaReady !== true || result.workerBuild !== "phone-sync-diagnostics-v3") {
                 console.error("Production Worker health check failed");
                 process.exit(1);
               }
