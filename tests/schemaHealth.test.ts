@@ -4,6 +4,7 @@ import {
   findD1TriggerIssues,
   findDuplicateMigrationVersions,
   findLikelyD1Migrations,
+  findMigrationLedgerConflicts,
   findMissingD1Columns,
   findMissingD1Tables,
   findPendingD1Migrations,
@@ -93,4 +94,31 @@ test("flags duplicate numeric migration prefixes without renaming applied migrat
     "0004_care_preferences.sql",
     "0004_photo_deletion_tombstones.sql",
   ]), ["0004: 0004_care_preferences.sql, 0004_photo_deletion_tombstones.sql"]);
+});
+
+
+test("detects when migration 0002 artifacts exist but the D1 ledger says it is pending", () => {
+  assert.deepEqual(findMigrationLedgerConflicts(
+    ["0001_initial.sql"],
+    ["id", "user_id", "plant_id", "photo_blob", "mime_type", "width", "height", "byte_size", "created_at", "updated_at"],
+    ["cleanup_replaced_plant_photo"],
+  ), [
+    "Обнаружены признаки выполнения 0002_photo_blob.sql: plant_photos.photo_blob и trigger cleanup_replaced_plant_photo существуют, но d1_migrations не отмечает 0002_photo_blob.sql применённой. Журнал и фактическая схема расходятся. Повторный запуск 0002 удалит и пересоздаст plant_photos; не запускайте Wrangler migrations apply и не выполняйте SQL этой миграции.",
+  ]);
+});
+
+test("does not infer an out-of-ledger migration when its schema signature is incomplete", () => {
+  assert.deepEqual(findMigrationLedgerConflicts(
+    ["0001_initial.sql"],
+    ["id", "user_id", "plant_id", "storage_key"],
+    [],
+  ), []);
+});
+
+test("does not flag migration 0002 when the ledger records it as applied", () => {
+  assert.deepEqual(findMigrationLedgerConflicts(
+    ["0001_initial.sql", "0002_photo_blob.sql"],
+    ["id", "user_id", "plant_id", "photo_blob"],
+    ["cleanup_replaced_plant_photo"],
+  ), []);
 });

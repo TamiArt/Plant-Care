@@ -34,7 +34,11 @@ The **Copy technical report** action copies counts, schema metadata and error de
 
 There are two different migration files with the numeric prefix `0004`. The diagnostic reports this as a migration-ordering warning; it does not rename files or assume that the duplicate prefix alone caused the failure.
 
-**Destructive migration warning:** `0002_photo_blob.sql` contains `DROP TABLE IF EXISTS plant_photos`. Never replay this migration against a production database without a separately reviewed data-preservation plan and verified backup. Local IndexedDB photos and cloud D1 photo blobs are separate stores.
+**Critical migration safety warning:** `0001_initial.sql` already creates `plant_photos`; `0002_photo_blob.sql` then executes `DROP TABLE IF EXISTS plant_photos` before recreating it. Running `wrangler d1 migrations apply` while `0002` is pending can therefore delete the existing cloud photo rows and binary data.
+
+If diagnostics show `plant_photos.photo_blob` and the legacy `cleanup_replaced_plant_photo` trigger while the D1 ledger lists only `0001_initial.sql`, the schema contains the signature of `0002` but the migration ledger does not record it. Treat this as schema/ledger drift (for example, SQL may have been applied outside Wrangler), not as permission to replay the migration. The Worker now flags this conflict and marks migration execution blocked.
+
+Do not run `wrangler d1 migrations apply`, do not execute `0002_photo_blob.sql` manually, and do not edit `d1_migrations` to mark a migration applied until the actual table structure, cloud photo row count, binary storage, and a verified backup have been reconciled. Local IndexedDB photos and cloud D1 photo blobs are separate stores.
 
 ## Safe next investigation
 
@@ -42,8 +46,9 @@ There are two different migration files with the numeric prefix `0004`. The diag
 2. Compare the reported D1 migration ledger with the actual schema. The ledger may be unavailable or may not reflect changes applied manually; the schema inspection remains authoritative for required columns and triggers.
 3. Run only the read-only Wrangler listing command against the configured remote database:
    `npx wrangler d1 migrations list plantcare-db --remote --config worker/wrangler.toml`
-4. Review the exact unapplied migration files and their order, including both `0004` files. Do not run `wrangler d1 migrations apply` until the destructive `0002` history and a backup are confirmed.
-5. Only after the migration plan is reviewed, apply the minimum required safe migrations to the existing `plantcare-db`, then re-check `/api/health`.
+4. Review the exact unapplied migration files and their order, including both `0004` files, and compare them with the live schema. The two `0004` filenames must not be renamed after deployment.
+5. Keep migration execution blocked while `0002` is pending in the ledger. First reconcile the schema/ledger conflict and verify a cloud-photo backup. Only then design a separately reviewed, non-destructive recovery plan; do not use the generic Wrangler apply command as a shortcut.
+6. Re-check `/api/health` after any approved schema change.
 
 Cloudflare documents that D1 records applied migration filenames in `d1_migrations` and provides `wrangler d1 migrations list` to list unapplied files. See the official [D1 migrations documentation](https://developers.cloudflare.com/d1/reference/migrations/) and [Wrangler D1 commands](https://developers.cloudflare.com/workers/wrangler/commands/d1/).
 
@@ -53,5 +58,7 @@ Cloudflare documents that D1 records applied migration filenames in `d1_migratio
 - `schemaReady` is `true`.
 - `missingTables`, `missingColumns`, `missingTriggers`, and `unsafeTriggers` are empty.
 - The migration ledger and Wrangler's read-only listing have been reconciled.
+- The health response reports `migrationExecutionBlocked: false` before any migration command is considered.
+- No migration that drops/recreates `plant_photos` is replayed over existing cloud photo data.
 - Local IndexedDB counts remain stable before and after the cloud schema repair.
 - Only after those checks pass, run photo gallery diagnostics and then normal cross-device sync.

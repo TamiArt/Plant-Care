@@ -22,10 +22,10 @@ test("frontend checks the exact deployed Worker build and D1 health before sync"
   const client = readFileSync("src/features/garden/sync/syncRepository.ts", "utf8");
   const worker = readFileSync("worker/index.ts", "utf8");
   assert.match(client, /\/health/);
-  assert.match(client, /phone-sync-diagnostics-v3/);
+  assert.match(client, /phone-sync-migration-guard-v4/);
   assert.match(client, /worker\.runtime-version-mismatch/);
   assert.match(worker, /url\.pathname === "\/api\/health"/);
-  assert.match(worker, /phone-sync-diagnostics-v3/);
+  assert.match(worker, /phone-sync-migration-guard-v4/);
   assert.match(worker, /database: true/);
   assert.match(worker, /pendingMigrations: schema.pendingMigrations/);
   assert.match(worker, /appliedMigrations: schema.appliedMigrations/);
@@ -79,6 +79,8 @@ test("auth session is rechecked when a mounted app returns to the foreground", (
   const repository = readFileSync("src/features/auth/repository/authRepository.ts", "utf8");
   assert.match(repository, /credentials: "include"/);
   assert.match(repository, /auth\.session-fetch\.completed/);
+  assert.match(repository, /no-active-session/);
+  assert.match(source, /sessionState: current\.user && current\.session \? "authenticated" : "no-active-session"/);
   assert.match(source, /addEventListener\("focus", recheckSession\)/);
   assert.match(source, /addEventListener\("pageshow", recheckSession\)/);
   assert.match(source, /addEventListener\("visibilitychange", recheckSession\)/);

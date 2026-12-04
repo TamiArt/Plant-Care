@@ -70,6 +70,26 @@ export function findDuplicateMigrationVersions(names: readonly string[]): string
     .map(([version, group]) => `${version}: ${group.join(", ")}`);
 }
 
+export function findMigrationLedgerConflicts(
+  appliedMigrations: readonly string[],
+  plantPhotoColumns: readonly string[],
+  actualTriggers: readonly string[],
+): string[] {
+  const applied = new Set(appliedMigrations.map(normalizeMigrationName));
+  const migrationTwoRecorded = applied.has("0002_photo_blob.sql");
+  const migrationTwoArtifactsPresent =
+    plantPhotoColumns.includes("photo_blob") &&
+    actualTriggers.includes("cleanup_replaced_plant_photo");
+
+  if (!migrationTwoRecorded && migrationTwoArtifactsPresent) {
+    return [
+      "Обнаружены признаки выполнения 0002_photo_blob.sql: plant_photos.photo_blob и trigger cleanup_replaced_plant_photo существуют, но d1_migrations не отмечает 0002_photo_blob.sql применённой. Журнал и фактическая схема расходятся. Повторный запуск 0002 удалит и пересоздаст plant_photos; не запускайте Wrangler migrations apply и не выполняйте SQL этой миграции.",
+    ];
+  }
+
+  return [];
+}
+
 export function findLikelyD1Migrations(
   missingColumns: readonly string[],
   missingTriggers: readonly string[],
@@ -131,6 +151,8 @@ export async function inspectD1Schema(db: D1Database): Promise<{
   migrationLedgerWarning: string | null;
   migrationSafetyWarnings: string[];
   duplicateMigrationVersions: string[];
+  migrationLedgerConflicts: string[];
+  migrationExecutionBlocked: boolean;
 }> {
   const tables = Object.keys(REQUIRED_D1_COLUMNS);
   const [entries, triggerResult, tableResult] = await Promise.all([
@@ -169,10 +191,24 @@ export async function inspectD1Schema(db: D1Database): Promise<{
     missingTriggers,
     unsafeTriggers,
   );
-  const migrationSafetyWarnings = [
-    "В worker/migrations/0002_photo_blob.sql есть DROP TABLE IF EXISTS plant_photos. Не запускайте эту миграцию повторно или вручную на рабочей базе без отдельного плана сохранения облачных фото и проверенной резервной копии.",
-  ];
   const duplicateMigrationVersions = findDuplicateMigrationVersions(EXPECTED_D1_MIGRATIONS);
+  const migrationLedgerConflicts = migrationLedgerAvailable
+    ? findMigrationLedgerConflicts(
+        appliedMigrations,
+        actual.plant_photos ?? [],
+        triggerResult.results.map(trigger => trigger.name),
+      )
+    : [];
+  const migrationSafetyWarnings = [
+    pendingMigrations.includes("0002_photo_blob.sql")
+      ? "Миграция 0002_photo_blob.sql всё ещё числится ожидающей и содержит DROP TABLE IF EXISTS plant_photos. Общий запуск wrangler d1 migrations apply выполнит её вместе с остальными ожидающими миграциями и может удалить облачные фотографии. Не запускайте эту команду и не выполняйте 0002 вручную до отдельного плана сохранения данных и проверенной резервной копии."
+      : "Миграция 0002_photo_blob.sql содержит DROP TABLE IF EXISTS plant_photos. Не запускайте её повторно вручную на рабочей базе без отдельного плана сохранения данных и проверенной резервной копии.",
+    ...migrationLedgerConflicts,
+  ];
+  const migrationExecutionBlocked =
+    pendingMigrations.includes("0002_photo_blob.sql") ||
+    duplicateMigrationVersions.length > 0 ||
+    migrationLedgerConflicts.length > 0;
 
   return {
     ready: missingTables.length === 0 && missingColumns.length === 0 && missingTriggers.length === 0 && unsafeTriggers.length === 0,
@@ -187,5 +223,7 @@ export async function inspectD1Schema(db: D1Database): Promise<{
     migrationLedgerWarning,
     migrationSafetyWarnings,
     duplicateMigrationVersions,
+    migrationLedgerConflicts,
+    migrationExecutionBlocked,
   };
 }

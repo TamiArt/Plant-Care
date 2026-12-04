@@ -145,6 +145,8 @@ export async function handleGetPhotoSyncDiagnostics(
       migrationLedgerWarning: schema.migrationLedgerWarning,
       migrationSafetyWarnings: schema.migrationSafetyWarnings,
       duplicateMigrationVersions: schema.duplicateMigrationVersions,
+      migrationLedgerConflicts: schema.migrationLedgerConflicts,
+      migrationExecutionBlocked: schema.migrationExecutionBlocked,
     }, {
       status: 503,
       headers: { "Cache-Control": "private, no-store" },
