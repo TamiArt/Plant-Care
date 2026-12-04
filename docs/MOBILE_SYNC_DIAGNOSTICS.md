@@ -68,7 +68,7 @@ Cloudflare documents that D1 records applied migration filenames in `d1_migratio
 
 ## Expected recovery evidence
 
-- Worker build marker is `phone-sync-diagnostics-v3`.
+- Worker build marker is `phone-sync-migration-guard-v4`.
 - `schemaReady` is `true`.
 - `missingTables`, `missingColumns`, `missingTriggers`, and `unsafeTriggers` are empty.
 - The migration ledger and Wrangler's read-only listing have been reconciled.
