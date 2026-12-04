@@ -158,7 +158,7 @@ async function probeWorkerRuntime(force = false): Promise<void> {
             "Синхронизация растений и передача фотографий остановлены до безопасного согласования D1.",
           ].filter(Boolean);
           throw new Error(
-            `Облачная база PlantCare не соответствует версии приложения. ${diagnosticSections.join(" ")}`,
+            `Облачная база PlantCare не соответствует версии приложения. ${diagnosticSections.join("\n\n")}`,
           );
         }
         if (reason === "worker-build-mismatch") {
