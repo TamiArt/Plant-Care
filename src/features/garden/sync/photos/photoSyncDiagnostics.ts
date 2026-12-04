@@ -1,3 +1,5 @@
+import { logGardenSync } from "../syncLogger";
+
 export type PhotoSyncIssueStatus =
   | "missing_photo_row"
   | "deleted_photo_row"
@@ -20,23 +22,81 @@ export interface PhotoSyncDiagnostics {
 }
 
 export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
-  const response = await fetch("/api/sync/photo-diagnostics", {
-    method: "GET",
-    credentials: "include",
-    cache: "no-store",
-    headers: { Accept: "application/json" },
-  });
+  const startedAt = Date.now();
+  logGardenSync("photo.full-diagnostics.request-started");
+  let response: Response;
+  try {
+    response = await fetch("/api/sync/photo-diagnostics", {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+  } catch (error) {
+    logGardenSync("photo.full-diagnostics.network-failed", {
+      durationMs: Date.now() - startedAt,
+      error: error instanceof Error ? error.message : "network error",
+    }, "error");
+    throw new Error("Не удалось связаться с сервером проверки фотографий. Проверьте интернет и повторите попытку.");
+  }
 
   if (!response.ok) {
     let message = `HTTP ${response.status}`;
+    let code: string | null = null;
+    let missingTables: string[] = [];
+    let missingColumns: string[] = [];
+    let missingTriggers: string[] = [];
+    let unsafeTriggers: string[] = [];
     try {
       const body: unknown = await response.json();
-      if (typeof body === "object" && body !== null &&
-          "error" in body && typeof body.error === "string") {
-        message = body.error;
+      if (typeof body === "object" && body !== null) {
+        if ("error" in body && typeof body.error === "string") message = body.error;
+        if ("code" in body && typeof body.code === "string") code = body.code;
+        if ("missingTables" in body && Array.isArray(body.missingTables)) {
+          missingTables = body.missingTables.filter((item): item is string => typeof item === "string");
+        }
+        if ("missingColumns" in body && Array.isArray(body.missingColumns)) {
+          missingColumns = body.missingColumns.filter((item): item is string => typeof item === "string");
+        }
+        if ("missingTriggers" in body && Array.isArray(body.missingTriggers)) {
+          missingTriggers = body.missingTriggers.filter((item): item is string => typeof item === "string");
+        }
+        if ("unsafeTriggers" in body && Array.isArray(body.unsafeTriggers)) {
+          unsafeTriggers = body.unsafeTriggers.filter((item): item is string => typeof item === "string");
+        }
       }
     } catch {
       // Keep the HTTP status as the fallback message.
+    }
+    logGardenSync("photo.full-diagnostics.request-failed", {
+      httpStatus: response.status,
+      code,
+      missingTableCount: missingTables.length,
+      missingTables: missingTables.join(",") || null,
+      missingColumnCount: missingColumns.length,
+      missingColumns: missingColumns.join(",") || null,
+      missingTriggerCount: missingTriggers.length,
+      missingTriggers: missingTriggers.join(",") || null,
+      unsafeTriggerCount: unsafeTriggers.length,
+      unsafeTriggers: unsafeTriggers.join(",") || null,
+      durationMs: Date.now() - startedAt,
+      error: message,
+    }, "error");
+    if (code === "schema_migration_required") {
+      const schemaProblems = [
+        ...missingTables.map(table => `таблица ${table}`),
+        ...missingColumns.map(column => `поле ${column}`),
+        ...missingTriggers.map(trigger => `отсутствует trigger ${trigger}`),
+        ...unsafeTriggers.map(trigger => `устаревший trigger ${trigger}`),
+      ];
+      throw new Error(
+        schemaProblems.length
+          ? `${message} Проблемы схемы: ${schemaProblems.join("; ")}.`
+          : message,
+      );
+    }
+    if (code) {
+      throw new Error(`${message} Код диагностики: ${code}.`);
     }
     throw new Error(message);
   }
@@ -48,8 +108,20 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
       !("checkedReferences" in result) || typeof result.checkedReferences !== "number" ||
       !("confirmedReferences" in result) || typeof result.confirmedReferences !== "number" ||
       !("issues" in result) || !Array.isArray(result.issues)) {
+    logGardenSync("photo.full-diagnostics.invalid-response", {
+      httpStatus: response.status,
+      durationMs: Date.now() - startedAt,
+    }, "error");
     throw new Error("Сервер вернул некорректный отчёт диагностики.");
   }
 
-  return result as PhotoSyncDiagnostics;
+  const diagnostics = result as PhotoSyncDiagnostics;
+  logGardenSync("photo.full-diagnostics.request-completed", {
+    httpStatus: response.status,
+    checkedReferences: diagnostics.checkedReferences,
+    confirmedReferences: diagnostics.confirmedReferences,
+    issueCount: diagnostics.issues.length,
+    durationMs: Date.now() - startedAt,
+  }, diagnostics.issues.length ? "warn" : "info");
+  return diagnostics;
 }

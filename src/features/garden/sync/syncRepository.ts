@@ -41,30 +41,101 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       const data: unknown = await response.json().catch(() => null);
       const record = isRecord(data) ? data : {};
       const workerBuild = typeof record.workerBuild === "string" ? record.workerBuild : null;
-      const expectedBuild = "phone-sync-root-cause-v1";
+      const expectedBuild = "phone-sync-schema-health-v2";
+      const schemaReady = record.schemaReady === true;
+      const missingTables = Array.isArray(record.missingTables)
+        ? record.missingTables.filter((item): item is string => typeof item === "string")
+        : [];
+      const missingColumns = Array.isArray(record.missingColumns)
+        ? record.missingColumns.filter((item): item is string => typeof item === "string")
+        : [];
+      const missingTriggers = Array.isArray(record.missingTriggers)
+        ? record.missingTriggers.filter((item): item is string => typeof item === "string")
+        : [];
+      const unsafeTriggers = Array.isArray(record.unsafeTriggers)
+        ? record.unsafeTriggers.filter((item): item is string => typeof item === "string")
+        : [];
+      const healthy = response.ok &&
+        record.ok === true &&
+        record.database === true &&
+        workerBuild === expectedBuild &&
+        schemaReady;
+
       logGardenSync("worker.runtime-probe", {
         httpStatus: response.status,
         ok: response.ok && record.ok === true,
         databaseAvailable: record.database === true,
+        schemaReady,
+        missingTableCount: missingTables.length,
+        missingTables: missingTables.join(",") || null,
+        missingColumnCount: missingColumns.length,
+        missingColumns: missingColumns.join(",") || null,
+        missingTriggerCount: missingTriggers.length,
+        missingTriggers: missingTriggers.join(",") || null,
+        unsafeTriggerCount: unsafeTriggers.length,
+        unsafeTriggers: unsafeTriggers.join(",") || null,
         workerBuild,
         expectedBuild,
         buildMatches: workerBuild === expectedBuild,
         durationMs: Date.now() - startedAt,
-      }, response.ok && record.ok === true && workerBuild === expectedBuild ? "info" : "error");
-      if (!response.ok || record.ok !== true || workerBuild !== expectedBuild) {
+      }, healthy ? "info" : "error");
+
+      if (!healthy) {
+        const reason = !response.ok
+          ? "health-endpoint-http-error"
+          : record.database !== true
+            ? "database-unavailable"
+            : workerBuild !== expectedBuild
+              ? "worker-build-mismatch"
+              : !schemaReady
+                ? "database-schema-incomplete"
+                : "health-check-failed";
         logGardenSync("worker.runtime-version-mismatch", {
-          reason: !response.ok ? "health-endpoint-http-error" : workerBuild === null ? "build-marker-missing-or-old-worker" : "unexpected-worker-build",
+          reason,
           httpStatus: response.status,
           workerBuild,
           expectedBuild,
+          schemaReady,
+          missingTableCount: missingTables.length,
+          missingTables: missingTables.join(",") || null,
+          missingColumnCount: missingColumns.length,
+          missingColumns: missingColumns.join(",") || null,
+          missingTriggerCount: missingTriggers.length,
+          missingTriggers: missingTriggers.join(",") || null,
+          unsafeTriggerCount: unsafeTriggers.length,
+          unsafeTriggers: unsafeTriggers.join(",") || null,
         }, "error");
+
+        if (reason === "database-schema-incomplete") {
+          const schemaProblems = [
+            ...missingTables.map(table => `таблица ${table}`),
+            ...missingColumns.map(column => `поле ${column}`),
+            ...missingTriggers.map(trigger => `отсутствует trigger ${trigger}`),
+            ...unsafeTriggers.map(trigger => `небезопасный старый trigger ${trigger}`),
+          ];
+          throw new Error(
+            schemaProblems.length
+              ? `Облачная база PlantCare не обновлена: ${schemaProblems.join("; ")}. Синхронизация приостановлена; локальные данные не отправлялись.`
+              : "Облачная база PlantCare не прошла проверку структуры. Синхронизация приостановлена; локальные данные не отправлялись.",
+          );
+        }
+        if (reason === "worker-build-mismatch") {
+          throw new Error(
+            "Сервер PlantCare ещё не обновлён до совместимой версии. Синхронизация приостановлена; локальные данные не отправлялись.",
+          );
+        }
+        throw new Error(
+          "Не удалось подтвердить готовность облачного сервера PlantCare. Синхронизация приостановлена; локальные данные не отправлялись.",
+        );
       }
+
       workerProbeAt = now;
     } catch (error) {
-      logGardenSync("worker.runtime-probe-network-failed", {
+      logGardenSync("worker.runtime-probe-failed", {
         durationMs: Date.now() - startedAt,
         error: error instanceof Error ? error.message : "network error",
       }, "error");
+      throw error;
     }
   })().finally(() => {
     workerProbePromise = null;

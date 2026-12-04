@@ -2,6 +2,7 @@ import { logGardenSync } from "../../garden/sync/syncLogger";
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -30,6 +31,8 @@ export function useAuth() {
 
   const [error, setError] =
     useState<string | null>(null);
+
+  const lastSessionRecheckAtRef = useRef(0);
 
   const refreshSession =
     useCallback(async () => {
@@ -107,6 +110,41 @@ export function useAuth() {
       active = false;
     };
   }, []);
+
+  /*
+   * A session can be created or refreshed in another tab while this PWA
+   * remains mounted. Re-check on return to the app so the sync gate cannot
+   * remain permanently closed with a stale null user.
+   */
+  useEffect(() => {
+    const recheckSession = () => {
+      if (isLoading || document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastSessionRecheckAtRef.current < 3_000) return;
+      lastSessionRecheckAtRef.current = now;
+      logGardenSync("auth.session-recheck.started", { trigger: "focus-or-visible" });
+      void refreshSession()
+        .then(current => {
+          logGardenSync("auth.session-recheck.completed", {
+            authenticated: Boolean(current.user && current.session),
+            userPresent: Boolean(current.user),
+            sessionPresent: Boolean(current.session),
+          });
+        })
+        .catch(() => {
+          // refreshSession already records a privacy-safe failure event.
+        });
+    };
+
+    window.addEventListener("focus", recheckSession);
+    window.addEventListener("pageshow", recheckSession);
+    document.addEventListener("visibilitychange", recheckSession);
+    return () => {
+      window.removeEventListener("focus", recheckSession);
+      window.removeEventListener("pageshow", recheckSession);
+      document.removeEventListener("visibilitychange", recheckSession);
+    };
+  }, [isLoading, refreshSession]);
 
   const register = useCallback(
     async (

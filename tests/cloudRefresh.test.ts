@@ -3,11 +3,22 @@ import test from "node:test";
 
 import { getPlantsFromCloud } from "../src/features/garden/sync/syncRepository.ts";
 
+function workerHealthResponse(): Response {
+  return Response.json({
+    ok: true,
+    database: true,
+    schemaReady: true,
+    missingColumns: [],
+    workerBuild: "phone-sync-schema-health-v2",
+  });
+}
+
 test("cloud refresh uses an authenticated no-store GET and does not submit a local snapshot", async () => {
   const originalFetch = globalThis.fetch;
   let requestInit: RequestInit | undefined;
 
   globalThis.fetch = async (input, init) => {
+    if (input === "/api/health") return workerHealthResponse();
     assert.equal(input, "/api/sync/plants");
     requestInit = init;
     return new Response(
@@ -35,11 +46,13 @@ test("cloud refresh uses an authenticated no-store GET and does not submit a loc
 
 test("cloud refresh rejects malformed snapshots instead of clearing local data", async () => {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () =>
-    new Response(JSON.stringify({ plants: "not-an-array" }), {
+  globalThis.fetch = async input => {
+    if (input === "/api/health") return workerHealthResponse();
+    return new Response(JSON.stringify({ plants: "not-an-array" }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
+  };
 
   try {
     await assert.rejects(
