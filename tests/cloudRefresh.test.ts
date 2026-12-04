@@ -9,7 +9,7 @@ function workerHealthResponse(): Response {
     database: true,
     schemaReady: true,
     missingColumns: [],
-    workerBuild: "phone-sync-diagnostics-v3",
+    workerBuild: "phone-sync-migration-guard-v4",
   });
 }
 
