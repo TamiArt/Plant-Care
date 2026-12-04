@@ -162,6 +162,20 @@
 7. Прогнать полную тестовую матрицу и staging validation (Этап 7).
 8. Только после отдельного согласования — план восстановления production D1 (Этап 2) и rollout.
 
+## Выполнение Этапа 0 — текущая фиксация
+
+- [x] Сверена конфигурация Worker: binding `DB`, D1 `plantcare-db`, ID `55937f6a-40ff-4cc9-b9d5-1ae53031e289`.
+- [x] Проверен код health endpoint: только connectivity/schema metadata; пользовательские строки и Blob не читаются.
+- [x] Проверен photo diagnostics: требует авторизацию; при неполной схеме возвращает 503 до запросов галереи; при готовой схеме проверяет ссылки и длину Blob, но не hash содержимого.
+- [x] Установлена структура IndexedDB из исходников: `plantcare`, version 1, stores `plants`, `photos`, `meta`.
+- [x] Подготовлен `docs/PLANTCARE_STAGE_0_DIAGNOSTICS.md`: read-only SQL inventory, IndexedDB read-back, auth probe, backup/restore rehearsal.
+- [ ] Получить live `/api/health` — не удалось из текущего окружения из-за DNS/network resolution; исходник не подтверждает deployed runtime.
+- [ ] Получить read-only D1 inventory — Cloudflare D1 connection недоступен через подключённые инструменты; remote SQL не выполнялся.
+- [ ] Получить phone IndexedDB read-back и auth status — нет доступа к browser profile телефона из этой сессии.
+- [ ] Создать D1 export и успешно восстановить его в disposable D1.
+
+**Gate Этапа 0 остаётся закрытым:** отсутствуют live D1 evidence, phone read-back и verified backup. Миграции, production writes и deploy не выполнялись.
+
 ## Текущее состояние выполнения
 
 - [x] Проверен актуальный `main` и его commit SHA.
