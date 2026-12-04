@@ -57,6 +57,19 @@ export function findPendingD1Migrations(applied: readonly string[]): string[] {
   return EXPECTED_D1_MIGRATIONS.filter(name => !normalized.has(name));
 }
 
+export function findDuplicateMigrationVersions(names: readonly string[]): string[] {
+  const versions = new Map<string, string[]>();
+  for (const name of names) {
+    const version = (name.split("/").pop() ?? name).split("_")[0];
+    const group = versions.get(version) ?? [];
+    group.push(name);
+    versions.set(version, group);
+  }
+  return [...versions.entries()]
+    .filter(([, group]) => group.length > 1)
+    .map(([version, group]) => `${version}: ${group.join(", ")}`);
+}
+
 export function findLikelyD1Migrations(
   missingColumns: readonly string[],
   missingTriggers: readonly string[],
@@ -117,6 +130,7 @@ export async function inspectD1Schema(db: D1Database): Promise<{
   likelyMigrations: string[];
   migrationLedgerWarning: string | null;
   migrationSafetyWarnings: string[];
+  duplicateMigrationVersions: string[];
 }> {
   const tables = Object.keys(REQUIRED_D1_COLUMNS);
   const [entries, triggerResult, tableResult] = await Promise.all([
@@ -158,6 +172,7 @@ export async function inspectD1Schema(db: D1Database): Promise<{
   const migrationSafetyWarnings = pendingMigrations.includes("0002_photo_blob.sql")
     ? ["0002_photo_blob.sql содержит DROP TABLE IF EXISTS plant_photos. Не запускайте эту миграцию повторно на рабочей базе: сначала требуется отдельная проверка истории и резервная копия."]
     : [];
+  const duplicateMigrationVersions = findDuplicateMigrationVersions(EXPECTED_D1_MIGRATIONS);
 
   return {
     ready: missingTables.length === 0 && missingColumns.length === 0 && missingTriggers.length === 0 && unsafeTriggers.length === 0,
@@ -171,5 +186,6 @@ export async function inspectD1Schema(db: D1Database): Promise<{
     likelyMigrations,
     migrationLedgerWarning,
     migrationSafetyWarnings,
+    duplicateMigrationVersions,
   };
 }
