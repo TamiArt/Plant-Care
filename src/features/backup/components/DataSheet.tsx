@@ -222,10 +222,19 @@ export function DataSheet({
     const report = {
       generatedAt: new Date().toISOString(),
       app: "PlantCare",
-      syncError: syncError,
+      syncErrorPresent: Boolean(syncError),
       photoDiagnosticsError: photoDiagnosticsError || null,
       localIndexedDb: localPhotoDiagnostics,
-      cloudPhotoDiagnostics: photoDiagnostics,
+      cloudPhotoDiagnostics: photoDiagnostics ? {
+        checkedAt: photoDiagnostics.checkedAt,
+        checkedReferences: photoDiagnostics.checkedReferences,
+        confirmedReferences: photoDiagnostics.confirmedReferences,
+        issueCount: photoDiagnostics.issues.length,
+        issueCountsByStatus: photoDiagnostics.issues.reduce<Record<string, number>>((counts, issue) => {
+          counts[issue.status] = (counts[issue.status] ?? 0) + 1;
+          return counts;
+        }, {}),
+      } : null,
       note: "Diagnostic report contains counts and schema metadata only; no plant names, email, credentials or photo Blob data.",
     };
     try {
