@@ -54,6 +54,8 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
     let migrationLedgerWarning: string | null = null;
     let migrationSafetyWarnings: string[] = [];
     let duplicateMigrationVersions: string[] = [];
+    let diagnosticStage: string | null = null;
+    let diagnosticErrorName: string | null = null;
     try {
       const body: unknown = await response.json();
       if (typeof body === "object" && body !== null) {
@@ -90,6 +92,8 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
         if ("duplicateMigrationVersions" in body && Array.isArray(body.duplicateMigrationVersions)) {
           duplicateMigrationVersions = body.duplicateMigrationVersions.filter((item): item is string => typeof item === "string");
         }
+        if ("diagnosticStage" in body && typeof body.diagnosticStage === "string") diagnosticStage = body.diagnosticStage;
+        if ("errorName" in body && typeof body.errorName === "string") diagnosticErrorName = body.errorName;
       }
     } catch {
       // Keep the HTTP status as the fallback message.
@@ -135,7 +139,10 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
       throw new Error(`${message} ${diagnosticSections.join("\n\n")} Синхронизация остановлена до проверки миграций.`);
     }
     if (code) {
-      throw new Error(`${message} Код диагностики: ${code}.`);
+      const stageDetails = diagnosticStage
+        ? ` Этап: ${diagnosticStage}; тип ошибки: ${diagnosticErrorName ?? "не определён"}.`
+        : "";
+      throw new Error(`${message} Код диагностики: ${code}.${stageDetails}`);
     }
     throw new Error(message);
   }
