@@ -80,7 +80,7 @@ export function findLikelyD1Migrations(
     ...missingTriggers,
     ...unsafeTriggers,
   ];
-  return [...new Set(keys.flatMap(key => MIGRATION_HINTS[key] ?? []))];
+  return [...new Set(keys.flatMap(key => MIGRATION_HINTS[key] ?? []))].sort();
 }
 
 export function findMissingD1Tables(actual: readonly string[]): string[] {
@@ -169,9 +169,9 @@ export async function inspectD1Schema(db: D1Database): Promise<{
     missingTriggers,
     unsafeTriggers,
   );
-  const migrationSafetyWarnings = pendingMigrations.includes("0002_photo_blob.sql")
-    ? ["0002_photo_blob.sql содержит DROP TABLE IF EXISTS plant_photos. Не запускайте эту миграцию повторно на рабочей базе: сначала требуется отдельная проверка истории и резервная копия."]
-    : [];
+  const migrationSafetyWarnings = [
+    "В worker/migrations/0002_photo_blob.sql есть DROP TABLE IF EXISTS plant_photos. Не запускайте эту миграцию повторно или вручную на рабочей базе без отдельного плана сохранения облачных фото и проверенной резервной копии.",
+  ];
   const duplicateMigrationVersions = findDuplicateMigrationVersions(EXPECTED_D1_MIGRATIONS);
 
   return {
