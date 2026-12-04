@@ -185,6 +185,13 @@ export async function getCurrentSession():
     responseReceived: Boolean(data),
     userPresent: Boolean(data?.user),
     sessionPresent: Boolean(data?.session),
+    sessionState: error
+      ? "request-failed"
+      : data?.user && data?.session
+        ? "authenticated"
+        : data
+          ? "incomplete-session-response"
+          : "no-active-session",
     failed: Boolean(error),
     errorStatus: typeof error?.status === "number" ? error.status : null,
   }, error ? "error" : data?.user && data?.session ? "info" : "warn");
