@@ -153,7 +153,7 @@ export function SyncStatusCard({
 
           {status ===
             "error" && (
-            <p className="text-xs leading-relaxed text-red-700">
+            <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-red-700">
               {error ||
                 "Не удалось выполнить синхронизацию."}
             </p>
