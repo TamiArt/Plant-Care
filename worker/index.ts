@@ -226,6 +226,8 @@ export default {
           migrationLedgerWarning: schema.migrationLedgerWarning,
           migrationSafetyWarnings: schema.migrationSafetyWarnings,
           duplicateMigrationVersions: schema.duplicateMigrationVersions,
+          migrationLedgerConflicts: schema.migrationLedgerConflicts,
+          migrationExecutionBlocked: schema.migrationExecutionBlocked,
           workerBuild: WORKER_BUILD,
           capabilities: ["sync-plants-get", "sync-plants-post", "photo-diagnostics", "photo-binary"],
           timestamp: new Date().toISOString(),
