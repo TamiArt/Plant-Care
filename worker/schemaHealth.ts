@@ -192,11 +192,13 @@ export async function inspectD1Schema(db: D1Database): Promise<{
     unsafeTriggers,
   );
   const duplicateMigrationVersions = findDuplicateMigrationVersions(EXPECTED_D1_MIGRATIONS);
-  const migrationLedgerConflicts = findMigrationLedgerConflicts(
-    appliedMigrations,
-    actual.plant_photos ?? [],
-    triggerResult.results.map(trigger => trigger.name),
-  );
+  const migrationLedgerConflicts = migrationLedgerAvailable
+    ? findMigrationLedgerConflicts(
+        appliedMigrations,
+        actual.plant_photos ?? [],
+        triggerResult.results.map(trigger => trigger.name),
+      )
+    : [];
   const migrationSafetyWarnings = [
     "В worker/migrations/0002_photo_blob.sql есть DROP TABLE IF EXISTS plant_photos. Стандартный запуск Wrangler применит все ожидающие миграции, включая 0002, и может удалить облачные фотографии. Не запускайте wrangler d1 migrations apply и не выполняйте 0002 вручную до отдельного плана сохранения данных и проверенной резервной копии.",
     ...migrationLedgerConflicts,
