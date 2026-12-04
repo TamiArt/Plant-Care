@@ -87,6 +87,7 @@ export function useAuth() {
           authenticated: Boolean(current.user && current.session),
           userPresent: Boolean(current.user),
           sessionPresent: Boolean(current.session),
+          sessionState: current.user && current.session ? "authenticated" : "no-active-session",
         });
       } catch (reason) {
         logGardenSync("auth.initial-session.failed", {
