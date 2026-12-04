@@ -71,6 +71,9 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       const migrationSafetyWarnings = Array.isArray(record.migrationSafetyWarnings)
         ? record.migrationSafetyWarnings.filter((item): item is string => typeof item === "string")
         : [];
+      const duplicateMigrationVersions = Array.isArray(record.duplicateMigrationVersions)
+        ? record.duplicateMigrationVersions.filter((item): item is string => typeof item === "string")
+        : [];
       const healthy = response.ok &&
         record.ok === true &&
         record.database === true &&
@@ -96,6 +99,7 @@ async function probeWorkerRuntime(force = false): Promise<void> {
         likelyMigrations: likelyMigrations.join(",") || null,
         migrationLedgerWarning,
         migrationSafetyWarnings: migrationSafetyWarnings.join(" | ") || null,
+        duplicateMigrationVersions: duplicateMigrationVersions.join(" | ") || null,
         workerBuild,
         expectedBuild,
         buildMatches: workerBuild === expectedBuild,
@@ -132,6 +136,7 @@ async function probeWorkerRuntime(force = false): Promise<void> {
           likelyMigrations: likelyMigrations.join(",") || null,
           migrationLedgerWarning,
           migrationSafetyWarnings: migrationSafetyWarnings.join(" | ") || null,
+          duplicateMigrationVersions: duplicateMigrationVersions.join(" | ") || null,
         }, "error");
 
         if (reason === "database-schema-incomplete") {
@@ -147,6 +152,7 @@ async function probeWorkerRuntime(force = false): Promise<void> {
             migrationLedgerAvailable
               ? `В истории D1 отмечены применёнными: ${appliedMigrations.join(", ") || "нет записей"}. Ожидают применения по журналу: ${pendingMigrations.join(", ") || "нет"}.`
               : migrationLedgerWarning ?? "История миграций D1 недоступна.",
+            ...duplicateMigrationVersions.map(item => `Предупреждение о нумерации миграций D1: ${item}. Нужно проверить порядок файлов в Wrangler, не переименовывая уже применённые миграции.`),
             ...migrationSafetyWarnings,
             "Фотографии в IndexedDB этого устройства не изменялись. Проверка облачной схемы не читает и не удаляет локальные Blob.",
             "Синхронизация растений и передача фотографий остановлены до безопасного согласования D1.",
