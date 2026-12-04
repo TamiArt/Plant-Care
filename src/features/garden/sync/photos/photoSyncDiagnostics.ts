@@ -53,6 +53,7 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
     let migrationLedgerAvailable = false;
     let migrationLedgerWarning: string | null = null;
     let migrationSafetyWarnings: string[] = [];
+    let duplicateMigrationVersions: string[] = [];
     try {
       const body: unknown = await response.json();
       if (typeof body === "object" && body !== null) {
@@ -86,6 +87,9 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
         if ("migrationSafetyWarnings" in body && Array.isArray(body.migrationSafetyWarnings)) {
           migrationSafetyWarnings = body.migrationSafetyWarnings.filter((item): item is string => typeof item === "string");
         }
+        if ("duplicateMigrationVersions" in body && Array.isArray(body.duplicateMigrationVersions)) {
+          duplicateMigrationVersions = body.duplicateMigrationVersions.filter((item): item is string => typeof item === "string");
+        }
       }
     } catch {
       // Keep the HTTP status as the fallback message.
@@ -107,6 +111,7 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
       likelyMigrations: likelyMigrations.join(",") || null,
       migrationLedgerWarning,
       migrationSafetyWarnings: migrationSafetyWarnings.join(" | ") || null,
+      duplicateMigrationVersions: duplicateMigrationVersions.join(" | ") || null,
       durationMs: Date.now() - startedAt,
       error: message,
     }, "error");
@@ -123,6 +128,7 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
         migrationLedgerAvailable
           ? `Применены по журналу: ${appliedMigrations.join(", ") || "нет записей"}. Ожидают применения: ${pendingMigrations.join(", ") || "нет"}.`
           : migrationLedgerWarning ?? "Журнал миграций D1 недоступен.",
+        ...duplicateMigrationVersions.map(item => `Повторяется номер миграции D1: ${item}. Требуется проверить порядок применения.`),
         ...migrationSafetyWarnings,
         "Локальные фотографии IndexedDB этим запросом не читаются и не изменяются.",
       ].filter(Boolean);
