@@ -66,10 +66,10 @@ test("maps missing production schema elements to the existing migration files", 
     ["cleanup_replaced_plant_photo"],
   ), [
     "0003_photo_gallery.sql",
-    "0004_photo_deletion_tombstones.sql",
     "0004_care_preferences.sql",
-    "0006_photo_deletion_timestamp.sql",
+    "0004_photo_deletion_tombstones.sql",
     "0005_preserve_deleted_photo_tombstones.sql",
+    "0006_photo_deletion_timestamp.sql",
   ]);
 });
 
