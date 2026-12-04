@@ -79,6 +79,8 @@ test("auth session is rechecked when a mounted app returns to the foreground", (
   const repository = readFileSync("src/features/auth/repository/authRepository.ts", "utf8");
   assert.match(repository, /credentials: "include"/);
   assert.match(repository, /auth\.session-fetch\.completed/);
+  assert.match(repository, /no-active-session/);
+  assert.match(source, /sessionState: current\.user && current\.session \? "authenticated" : "no-active-session"/);
   assert.match(source, /addEventListener\("focus", recheckSession\)/);
   assert.match(source, /addEventListener\("pageshow", recheckSession\)/);
   assert.match(source, /addEventListener\("visibilitychange", recheckSession\)/);
