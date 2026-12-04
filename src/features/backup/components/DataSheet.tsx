@@ -582,10 +582,20 @@ export function DataSheet({
 
               {photoDiagnosticsError && (
                 <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-relaxed text-red-800">
-                  <p className="font-semibold">2. Облачная проверка не завершена</p>
-                  <p className="mt-1 whitespace-pre-wrap break-words">{photoDiagnosticsError}</p>
-                  <p className="mt-2 font-medium">Что это означает</p>
-                  <p className="mt-1">Ошибка относится к серверной базе D1 и её миграциям. Она не означает, что Blob-фотографии удалены из IndexedDB. Синхронизация остаётся заблокированной, пока структура базы не будет безопасно согласована.</p>
+                  {photoDiagnostics ? (
+                    <>
+                      <p className="font-semibold">Локальная проверка IndexedDB не завершена</p>
+                      <p className="mt-1 whitespace-pre-wrap break-words">{photoDiagnosticsError}</p>
+                      <p className="mt-2">Облачная галерея проверена успешно; требуется отдельно разобраться с чтением локального хранилища телефона.</p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-semibold">2. Облачная проверка не завершена</p>
+                      <p className="mt-1 whitespace-pre-wrap break-words">{photoDiagnosticsError}</p>
+                      <p className="mt-2 font-medium">Что это означает</p>
+                      <p className="mt-1">Ошибка относится к серверной базе D1 и её миграциям. Она не означает, что Blob-фотографии удалены из IndexedDB. Синхронизация остаётся заблокированной, пока структура базы не будет безопасно согласована.</p>
+                    </>
+                  )}
                 </div>
               )}
 
