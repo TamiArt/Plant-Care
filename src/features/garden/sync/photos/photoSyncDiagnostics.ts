@@ -47,6 +47,12 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
     let missingColumns: string[] = [];
     let missingTriggers: string[] = [];
     let unsafeTriggers: string[] = [];
+    let appliedMigrations: string[] = [];
+    let pendingMigrations: string[] = [];
+    let likelyMigrations: string[] = [];
+    let migrationLedgerAvailable = false;
+    let migrationLedgerWarning: string | null = null;
+    let migrationSafetyWarnings: string[] = [];
     try {
       const body: unknown = await response.json();
       if (typeof body === "object" && body !== null) {
@@ -64,6 +70,22 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
         if ("unsafeTriggers" in body && Array.isArray(body.unsafeTriggers)) {
           unsafeTriggers = body.unsafeTriggers.filter((item): item is string => typeof item === "string");
         }
+        if ("appliedMigrations" in body && Array.isArray(body.appliedMigrations)) {
+          appliedMigrations = body.appliedMigrations.filter((item): item is string => typeof item === "string");
+        }
+        if ("pendingMigrations" in body && Array.isArray(body.pendingMigrations)) {
+          pendingMigrations = body.pendingMigrations.filter((item): item is string => typeof item === "string");
+        }
+        if ("likelyMigrations" in body && Array.isArray(body.likelyMigrations)) {
+          likelyMigrations = body.likelyMigrations.filter((item): item is string => typeof item === "string");
+        }
+        migrationLedgerAvailable = "migrationLedgerAvailable" in body && body.migrationLedgerAvailable === true;
+        if ("migrationLedgerWarning" in body && typeof body.migrationLedgerWarning === "string") {
+          migrationLedgerWarning = body.migrationLedgerWarning;
+        }
+        if ("migrationSafetyWarnings" in body && Array.isArray(body.migrationSafetyWarnings)) {
+          migrationSafetyWarnings = body.migrationSafetyWarnings.filter((item): item is string => typeof item === "string");
+        }
       }
     } catch {
       // Keep the HTTP status as the fallback message.
@@ -79,6 +101,12 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
       missingTriggers: missingTriggers.join(",") || null,
       unsafeTriggerCount: unsafeTriggers.length,
       unsafeTriggers: unsafeTriggers.join(",") || null,
+      migrationLedgerAvailable,
+      appliedMigrations: appliedMigrations.join(",") || null,
+      pendingMigrations: pendingMigrations.join(",") || null,
+      likelyMigrations: likelyMigrations.join(",") || null,
+      migrationLedgerWarning,
+      migrationSafetyWarnings: migrationSafetyWarnings.join(" | ") || null,
       durationMs: Date.now() - startedAt,
       error: message,
     }, "error");
@@ -89,11 +117,16 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
         ...missingTriggers.map(trigger => `отсутствует trigger ${trigger}`),
         ...unsafeTriggers.map(trigger => `устаревший trigger ${trigger}`),
       ];
-      throw new Error(
-        schemaProblems.length
-          ? `${message} Проблемы схемы: ${schemaProblems.join("; ")}.`
-          : message,
-      );
+      const diagnosticSections = [
+        schemaProblems.length ? `Обнаружены проблемы: ${schemaProblems.join("; ")}.` : "",
+        likelyMigrations.length ? `Предположительно нужны миграции: ${likelyMigrations.join(", ")}.` : "",
+        migrationLedgerAvailable
+          ? `Применены по журналу: ${appliedMigrations.join(", ") || "нет записей"}. Ожидают применения: ${pendingMigrations.join(", ") || "нет"}.`
+          : migrationLedgerWarning ?? "Журнал миграций D1 недоступен.",
+        ...migrationSafetyWarnings,
+        "Локальные фотографии IndexedDB этим запросом не читаются и не изменяются.",
+      ].filter(Boolean);
+      throw new Error(`${message} ${diagnosticSections.join(" ")} Синхронизация остановлена до проверки миграций.`);
     }
     if (code) {
       throw new Error(`${message} Код диагностики: ${code}.`);
