@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { createBackup, mergeBackupPlants, parseBackup, serializeBackup } from "../src/features/backup/backup.ts";
+import { createBackup, createWateringSnapshots, mergeBackupPlants, parseBackup, serializeBackup } from "../src/features/backup/backup.ts";
 import type { UserPlant } from "../src/features/garden/types.ts";
 import type { BackupGlobalNote } from "../src/features/backup/backup.ts";
 
@@ -47,6 +47,49 @@ test("round-trips garden data, global notes and portable settings in full backup
   assert.deepEqual(result.backup?.plants[0].notes, plant.notes);
   assert.deepEqual(result.backup?.plants[0].reminders, plant.reminders);
   assert.deepEqual(result.backup?.globalNotes, globalNotes);
+});
+
+test("exports readable watering snapshots using the same status calculation as the garden", () => {
+  const exportedAt = "2026-08-10T00:00:00.000Z";
+  const snapshots = createWateringSnapshots([
+    { ...plant, wateringHistory: ["2026-08-07"] },
+    { ...plant, id: "tomorrow", wateringHistory: ["2026-08-04"] },
+    { ...plant, id: "due", wateringHistory: ["2026-08-03"] },
+    { ...plant, id: "overdue", wateringHistory: ["2026-08-01"] },
+    { ...plant, id: "first-watering", wateringHistory: [] },
+    { ...plant, id: "unordered", wateringHistory: ["2026-08-01", "2026-08-09"] },
+  ], exportedAt);
+
+  assert.deepEqual(snapshots.map(item => item.statusAtExport), [
+    "Через 4 дн.",
+    "Полейте завтра",
+    "Полейте сегодня",
+    "Просрочено 2 дн.",
+    "Полейте сегодня",
+    "Через 6 дн.",
+  ]);
+  assert.deepEqual(snapshots.map(item => item.statusColor), [
+    "green", "yellow", "red", "red", "gray", "green",
+  ]);
+  assert.equal(snapshots[0].lastWateredDate, "2026-08-07");
+  assert.equal(snapshots[0].intervalDays, 7);
+  assert.equal(snapshots[0].daysUntil, 4);
+  assert.equal(snapshots[0].calculatedAt, exportedAt);
+});
+
+test("includes watering snapshots in the serialized JSON without changing canonical plant history", () => {
+  const backup = createBackup([plant]);
+  const serialized = JSON.parse(serializeBackup(backup)) as {
+    wateringSnapshots: Array<{ plantId: string; lastWateredDate: string; intervalDays: number; statusAtExport: string }>;
+    plants: UserPlant[];
+  };
+
+  assert.equal(serialized.wateringSnapshots.length, 1);
+  assert.equal(serialized.wateringSnapshots[0].plantId, plant.id);
+  assert.equal(serialized.wateringSnapshots[0].lastWateredDate, "2026-07-20");
+  assert.equal(serialized.wateringSnapshots[0].intervalDays, 7);
+  assert.equal(typeof serialized.wateringSnapshots[0].statusAtExport, "string");
+  assert.deepEqual(serialized.plants[0].wateringHistory, plant.wateringHistory);
 });
 
 test("migrates a legacy v1 backup without losing plants or compatibility", () => {
