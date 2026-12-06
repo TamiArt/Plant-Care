@@ -225,7 +225,7 @@ export function useGarden() {
         let legacyMigrationWarning: string | null = null;
         try {
           const legacyReport = await migrateLegacyStorage();
-          logGardenSync("garden.migration-legacy.completed", legacyReport,
+          logGardenSync("garden.migration-legacy.completed", { ...legacyReport },
             legacyReport.skippedRecordCount > 0 ? "warn" : "info");
           if (legacyReport.skippedRecordCount > 0 || legacyReport.legacySourcePreserved) {
             legacyMigrationWarning = `Перенесено ${legacyReport.migratedPlantCount} из ${legacyReport.sourceRecordCount} старых растений; пропущено записей: ${legacyReport.skippedRecordCount}. Исходные данные localStorage сохранены. Не очищайте данные сайта до проверки этих записей.`;
