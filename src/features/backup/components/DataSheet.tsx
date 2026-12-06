@@ -880,8 +880,8 @@ export function DataSheet({
 
                   <p className="text-xs text-emerald-800">
                     {mergeMode === "merge"
-                      ? "Добавлено " + importedCount + " новых растений и " + importedPhotoCount + " фотографий."
-                      : "Восстановлено " + importedCount + " растений и " + importedPhotoCount + " фотографий. Старые локальные данные заменены."}
+                      ? "Добавлено " + importedCount + " новых растений; фотографий в файле: " + importedPhotoCount + "."
+                      : "Восстановлено " + importedCount + " растений; фотографий в файле: " + importedPhotoCount + ". Старые локальные данные заменены."}
                     {!photosIncluded && " Внимание: в старом файле не было бинарных фотографий."}
                   </p>
                 </motion.div>
