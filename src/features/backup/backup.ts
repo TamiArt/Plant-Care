@@ -284,11 +284,11 @@ export async function createFullBackup(
   globalNotes: BackupGlobalNote[] = [],
   photos: PlantPhoto[] = [],
 ): Promise<PlantCareBackup> {
-  const plantIds = new Set(plants.map(plant => plant.id));
-  const referencedByPlant = new Map(plants.map(plant => [plant.id, new Set(getPlantPhotoIds(plant))]));
+  const activePlants = plants.filter(plant => plant.deletedAt === null);
+  const referencedByPlant = new Map(activePlants.map(plant => [plant.id, new Set(getPlantPhotoIds(plant))]));
   const photoById = new Map(photos.map(photo => [photo.id, photo]));
   const exportedPhotos: BackupPhoto[] = [];
-  for (const plant of plants) {
+  for (const plant of activePlants) {
     for (const photoId of referencedByPlant.get(plant.id) ?? []) {
       const photo = photoById.get(photoId);
       if (!photo || photo.plantId !== plant.id) {
@@ -412,8 +412,9 @@ export function parseBackup(
   if (version === BACKUP_VERSION && !photosIncluded) {
     return { backup: null, error: "Полная резервная копия v3 не содержит списка фотографий." };
   }
+  const activePlants = (plants as UserPlant[]).filter(plant => plant.deletedAt === null);
   const plantIds = new Set((plants as UserPlant[]).map(plant => plant.id));
-  const referencesByPlant = new Map((plants as UserPlant[]).map(plant => [plant.id, new Set(getPlantPhotoIds(plant))]));
+  const referencesByPlant = new Map(activePlants.map(plant => [plant.id, new Set(getPlantPhotoIds(plant))]));
   const seenPhotoIds = new Set<string>();
   const photos: BackupPhoto[] = [];
   if (photosIncluded) {
