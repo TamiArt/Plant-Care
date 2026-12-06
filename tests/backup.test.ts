@@ -144,3 +144,13 @@ test("rejects damaged binary photo payloads before restore", () => {
   };
   assert.equal(parseBackup(invalid).backup, null);
 });
+
+test("rejects a v3 backup that omits a referenced photo", () => {
+  const invalid = {
+    app: "plantcare",
+    version: 3,
+    plants: [{ ...plant, photoId: "photo-missing", photoIds: ["photo-missing"] }],
+    photos: [],
+  };
+  assert.equal(parseBackup(invalid).backup, null);
+});
