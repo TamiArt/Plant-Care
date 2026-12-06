@@ -1,6 +1,7 @@
 import {
   normalizeSupplementalLight,
 } from "../garden/model/carePreferences";
+import { getPlantPhotoIds } from "../garden/model/photos";
 import type {
   PlantLocation,
   PlantPhoto,
@@ -284,13 +285,19 @@ export async function createFullBackup(
   photos: PlantPhoto[] = [],
 ): Promise<PlantCareBackup> {
   const plantIds = new Set(plants.map(plant => plant.id));
+  const referencedByPlant = new Map(plants.map(plant => [plant.id, new Set(getPlantPhotoIds(plant))]));
+  const photoById = new Map(photos.map(photo => [photo.id, photo]));
   const exportedPhotos: BackupPhoto[] = [];
-  for (const photo of photos) {
-    if (!plantIds.has(photo.plantId)) continue;
-    if (!(photo.blob instanceof Blob) || photo.blob.size <= 0) {
-      throw new Error("Фотография " + photo.id + " не содержит корректный Blob. Резервная копия не создана.");
-    }
-    exportedPhotos.push({
+  for (const plant of plants) {
+    for (const photoId of referencedByPlant.get(plant.id) ?? []) {
+      const photo = photoById.get(photoId);
+      if (!photo || photo.plantId !== plant.id) {
+        throw new Error("Не найдена локальная фотография " + photoId + " растения " + plant.id + ". Полная резервная копия не создана.");
+      }
+      if (!(photo.blob instanceof Blob) || photo.blob.size <= 0) {
+        throw new Error("Фотография " + photo.id + " не содержит корректный Blob. Резервная копия не создана.");
+      }
+      exportedPhotos.push({
       id: photo.id,
       plantId: photo.plantId,
       mimeType: photo.mimeType || photo.blob.type || "application/octet-stream",
@@ -299,7 +306,8 @@ export async function createFullBackup(
       createdAt: photo.createdAt,
       byteLength: photo.blob.size,
       dataBase64: bytesToBase64(new Uint8Array(await photo.blob.arrayBuffer())),
-    });
+      });
+    }
   }
   return createBackup(plants, settings, globalNotes, exportedPhotos);
 }
@@ -423,7 +431,9 @@ export function parseBackup(
       ) {
         return { backup: null, error: "В резервной копии обнаружена повреждённая фотография или неверная связь с растением." };
       }
-      if (Math.floor(item.dataBase64.length * 3 / 4) !== item.byteLength) {
+      const padding = item.dataBase64.endsWith("==") ? 2 : item.dataBase64.endsWith("=") ? 1 : 0;
+      const decodedLength = (item.dataBase64.length / 4) * 3 - padding;
+      if (decodedLength !== item.byteLength) {
         return { backup: null, error: "Размер фотографии " + item.id + " не соответствует её данным." };
       }
       seenPhotoIds.add(item.id);
