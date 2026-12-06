@@ -100,6 +100,7 @@ export interface DataSheetProps {
     mode: "replace" | "merge",
     globalNotes: BackupGlobalNote[] | undefined,
     photos: PlantPhoto[],
+    photosIncluded: boolean,
   ) => Promise<void>;
 
   onClose: () => void;
@@ -335,6 +336,7 @@ export function DataSheet({
             mergeMode,
             backup.globalNotes,
             restoredPhotos,
+            backup.photosIncluded,
           );
 
           setImportedCount(importedPlants.addedCount);
@@ -805,9 +807,7 @@ export function DataSheet({
                 />
 
                 <p className="text-xs text-amber-800">
-                  Текущие данные будут
-                  удалены и заменены
-                  данными из файла.
+                  Растения и заметки будут заменены данными из файла. Фотографии будут заменены только если файл содержит полный фотоархив.
                 </p>
               </div>
             )}
