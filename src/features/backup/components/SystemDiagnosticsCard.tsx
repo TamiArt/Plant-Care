@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Activity, Copy, RefreshCw } from "lucide-react";
 import { getGardenDb } from "../../garden/repository/gardenDb";
-import { getAllPlantPhotos, getAllPlantRecords } from "../../garden/repository/gardenRepository";
 import { getPlantPhotoIds } from "../../garden/model/photos";
 
 interface DiagnosticReport {
@@ -121,6 +120,9 @@ async function collectDiagnostics(): Promise<DiagnosticReport> {
         workerBuild: response.headers.get("x-plantcare-worker-build"),
         userPresent: Boolean(data?.user),
         sessionPresent: Boolean(data?.session),
+        sessionState: data?.user && data?.session ? "authenticated" : body === null ? "no-active-session" : "incomplete-session-response",
+        errorCode: typeof data?.code === "string" ? data.code : null,
+        diagnosticStage: typeof data?.diagnosticStage === "string" ? data.diagnosticStage : null,
         bodyKind: data?.__diagnosticBodyKind === "empty" ? "empty" : data?.invalidJson === true ? "invalid-json" : body === null ? "null" : data ? "object" : Array.isArray(body) ? "array" : typeof body,
         durationMs: Date.now() - startedAt,
         vercelRequestIdPresent: Boolean(response.headers.get("x-vercel-id")),
@@ -130,11 +132,19 @@ async function collectDiagnostics(): Promise<DiagnosticReport> {
     })(),
     (async () => {
       const db = await getGardenDb();
+      const stores = Array.from(db.objectStoreNames);
+      const requiredStores = ["plants", "photos", "meta"];
+      const missingStores = requiredStores.filter(name => !stores.includes(name));
+      if (missingStores.length > 0) {
+        throw new Error(`В IndexedDB отсутствуют хранилища: ${missingStores.join(", ")}. Диагностика остановлена без изменений.`);
+      }
+      const transaction = db.transaction(requiredStores, "readonly");
       const [plants, photos] = await Promise.all([
-        getAllPlantRecords(),
-        getAllPlantPhotos(),
+        transaction.objectStore("plants").getAll(),
+        transaction.objectStore("photos").getAll(),
       ]);
-      const activePlants = plants.filter(plant => plant.deletedAt === null);
+      await transaction.done;
+      const activePlants = plants.filter(plant => plant.deletedAt == null);
       const photoById = new Map(photos.map(photo => [photo.id, photo]));
       let missingReferences = 0;
       let wrongOwners = 0;
