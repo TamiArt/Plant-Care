@@ -70,6 +70,20 @@ export function findDuplicateMigrationVersions(names: readonly string[]): string
     .map(([version, group]) => `${version}: ${group.join(", ")}`);
 }
 
+
+/**
+ * Duplicate numeric prefixes are a warning, not a reason to block D1 migrations.
+ * Wrangler 4.120.0 orders by numeric prefix and uses a lexicographic filename
+ * tiebreaker. The destructive 0002 migration and an observed schema/ledger
+ * conflict remain hard blockers until the database is reconciled safely.
+ */
+export function shouldBlockMigrationExecution(
+  pendingMigrations: readonly string[],
+  migrationLedgerConflicts: readonly string[],
+): boolean {
+  return pendingMigrations.includes("0002_photo_blob.sql") || migrationLedgerConflicts.length > 0;
+}
+
 export function findMigrationLedgerConflicts(
   appliedMigrations: readonly string[],
   plantPhotoColumns: readonly string[],
@@ -205,10 +219,10 @@ export async function inspectD1Schema(db: D1Database): Promise<{
       : "Миграция 0002_photo_blob.sql содержит DROP TABLE IF EXISTS plant_photos. Не запускайте её повторно вручную на рабочей базе без отдельного плана сохранения данных и проверенной резервной копии.",
     ...migrationLedgerConflicts,
   ];
-  const migrationExecutionBlocked =
-    pendingMigrations.includes("0002_photo_blob.sql") ||
-    duplicateMigrationVersions.length > 0 ||
-    migrationLedgerConflicts.length > 0;
+  const migrationExecutionBlocked = shouldBlockMigrationExecution(
+    pendingMigrations,
+    migrationLedgerConflicts,
+  );
 
   return {
     ready: missingTables.length === 0 && missingColumns.length === 0 && missingTriggers.length === 0 && unsafeTriggers.length === 0,

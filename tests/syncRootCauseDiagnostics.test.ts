@@ -130,3 +130,11 @@ test("manual production Worker deployment verifies v5 while allowing a fail-clos
   assert.match(workflow, /Server-side sync guard remains active/);
   assert.doesNotMatch(workflow, /result\.schemaReady !== true \|\| result\.workerBuild/);
 });
+
+
+test("CI validates the full Wrangler migration sequence only against local D1", () => {
+  const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
+  assert.match(workflow, /wrangler d1 migrations apply plantcare-db --local/);
+  assert.match(workflow, /wrangler d1 migrations list plantcare-db --local/);
+  assert.doesNotMatch(workflow, /wrangler d1 migrations apply plantcare-db --remote/);
+});

@@ -1,10 +1,10 @@
 # PlantCare: audit of local persistence, cloud sync and D1 schema
 
-Audit baseline: current `main` source inspected on 2026-12-04. This is a source-code audit; no production D1 rows, Cloudflare account settings, Vercel runtime, or device IndexedDB were read or changed.
+Audit baseline: current `main` commit `c6c23e700c02e84b433b89e91b381c91d26e98af` (PR #49 merged) plus current branch source inspected on 2026-12-06. This is a source-code audit; no production D1 rows, Cloudflare account settings, Vercel runtime, or device IndexedDB were read or changed.
 
 ## Executive conclusion
 
-The immediate reason the phone does not save to the shared cloud database is confirmed in the client code: `syncPlantsWithCloud()` and `getPlantsFromCloud()` call `probeWorkerRuntime()` before making any plant GET/POST request. The probe requires the expected Worker build and `schemaReady === true`. The phone's report shows missing required columns/triggers, so the probe throws and the POST to `/api/sync/plants` is never sent. Photo upload is downstream of plant metadata sync and is therefore also stopped. This is an intentional fail-closed safety gate, not evidence that the phone's IndexedDB writes are failing.
+The immediate reason the phone does not save to the shared cloud database is confirmed in the client code: `syncPlantsWithCloud()` and `getPlantsFromCloud()` call `probeWorkerRuntime()` before making any plant GET/POST request. The probe requires an allowed Worker build and `schemaReady === true`. The phone's report shows missing required columns/triggers, so the probe throws and the POST to `/api/sync/plants` is never sent. Photo upload is downstream of plant metadata sync and is therefore also stopped. This is an intentional fail-closed safety gate, not evidence that the phone's IndexedDB writes are failing.
 
 Local plant changes are written separately to IndexedDB by `gardenRepository.ts`; `useGardenPlantActions.ts` awaits those transactions before updating React state. Therefore local persistence must be diagnosed independently using `storageError`, IndexedDB read-back, and the local diagnostics. The supplied report says local photo Blobs were not modified by schema inspection.
 
@@ -135,3 +135,11 @@ This audit is based on source files and the user's diagnostic output. It does no
 Уточнение по trigger sequence: `0005` создаёт trigger с обращением к `plant_photos.deleted_at`, а `0006` добавляет колонку. Это риск только если между этими миграциями допускаются writes или если порядок/применение прерывается; штатный rollout должен исключить пользовательские writes до завершения всей последовательности. Серверная guard нужна, чтобы этот инвариант не зависел только от поведения клиента.
 
 Сравнение refs показывает, что audit branch содержит один commit поверх merge-base `ce3afd4` и отстаёт от текущего main на четыре коммита. Ветка должна быть синхронизирована с актуальным main перед началом code fixes.
+
+
+## Additional evidence from the 2026-12-06 browser logs
+
+- Desktop IndexedDB initialization completed in 50 ms and reported 28 visible plants. This confirms the desktop browser read its local garden; it does not prove that the phone's IndexedDB or photo Blobs are intact.
+- Auth initialization completed with no user/session and the sync orchestrator skipped initialization with `no-authenticated-user`. The old `responseReceived: Boolean(data)` field was misleading: a valid Better Auth `null` response also made it false. Current branch replaces this with explicit HTTP response status, body kind and `no-active-session` vs network/HTTP failure states.
+- Phone D1 diagnostics show the cloud schema mismatch independently. It blocks the client before plant GET/POST and photo transfer.
+- Wrangler is pinned to `4.120.0`. Cloudflare's current migration comparator orders numeric prefixes and uses lexicographic filename tiebreaking; the two `0004` files have deterministic order and are not, by themselves, a reason to block migration execution. The pending destructive `0002` and observed ledger conflict remain blockers.

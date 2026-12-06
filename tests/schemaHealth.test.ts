@@ -10,6 +10,7 @@ import {
   findPendingD1Migrations,
   normalizeMigrationName,
   REQUIRED_D1_COLUMNS,
+  shouldBlockMigrationExecution,
 } from "../worker/schemaHealth.ts";
 
 test("accepts a schema containing every column used by sync and photo APIs", () => {
@@ -88,12 +89,16 @@ test("reads migration names with or without the SQL extension", () => {
   ]);
 });
 
-test("flags duplicate numeric migration prefixes without renaming applied migrations", () => {
+test("reports duplicate numeric migration prefixes without treating them as a hard blocker", () => {
   assert.deepEqual(findDuplicateMigrationVersions([
     "0001_initial.sql",
     "0004_care_preferences.sql",
     "0004_photo_deletion_tombstones.sql",
   ]), ["0004: 0004_care_preferences.sql, 0004_photo_deletion_tombstones.sql"]);
+  assert.equal(shouldBlockMigrationExecution([
+    "0004_care_preferences.sql",
+    "0004_photo_deletion_tombstones.sql",
+  ], []), false);
 });
 
 
@@ -121,4 +126,11 @@ test("does not flag migration 0002 when the ledger records it as applied", () =>
     ["id", "user_id", "plant_id", "photo_blob"],
     ["cleanup_replaced_plant_photo"],
   ), []);
+});
+
+
+test("blocks migration execution for pending destructive 0002 or a detected ledger conflict", () => {
+  assert.equal(shouldBlockMigrationExecution(["0002_photo_blob.sql"], []), true);
+  assert.equal(shouldBlockMigrationExecution([], ["schema and ledger diverged"]), true);
+  assert.equal(shouldBlockMigrationExecution(["0003_photo_gallery.sql"], []), false);
 });

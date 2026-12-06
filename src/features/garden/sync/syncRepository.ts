@@ -177,7 +177,7 @@ async function probeWorkerRuntime(force = false): Promise<void> {
             migrationLedgerAvailable
               ? `В истории D1 отмечены применёнными: ${appliedMigrations.join(", ") || "нет записей"}. Ожидают применения по журналу: ${pendingMigrations.join(", ") || "нет"}.`
               : migrationLedgerWarning ?? "История миграций D1 недоступна.",
-            ...duplicateMigrationVersions.map(item => `Предупреждение о нумерации миграций D1: ${item}. Нужно проверить порядок файлов в Wrangler, не переименовывая уже применённые миграции.`),
+            ...duplicateMigrationVersions.map(item => `Информационное предупреждение о повторяющемся префиксе миграций D1: ${item}. В закреплённом Wrangler 4.120.0 порядок определяется числовым префиксом, затем лексикографически по имени файла; для 0004 сначала выполняется 0004_care_preferences.sql, затем 0004_photo_deletion_tombstones.sql. Сам по себе повтор префикса не блокирует миграции. Не переименовывайте файлы, уже записанные в d1_migrations.`),
             ...migrationLedgerConflicts,
             ...migrationSafetyWarnings,
             migrationExecutionBlocked

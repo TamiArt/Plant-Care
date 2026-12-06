@@ -41,6 +41,8 @@ SELECT id, name FROM d1_migrations ORDER BY id;
 
 If the ledger/table query fails, record the exact error; do not create or edit the ledger.
 
+The project pins Wrangler `4.120.0`, whose D1 migration file ordering is numeric by leading prefix with a lexicographic filename tiebreaker for equal prefixes. Therefore the two `0004` files have deterministic order: `0004_care_preferences.sql` then `0004_photo_deletion_tombstones.sql`. The duplicate prefix is informational; it does not by itself block migrations. The pending `0002_photo_blob.sql` and the schema/ledger mismatch are the actual hard blockers.
+
 Only if the relevant columns exist, run:
 
 ```sql
