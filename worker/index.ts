@@ -67,6 +67,8 @@ function withCors(
       response.headers,
     );
 
+  headers.set("X-PlantCare-Worker-Build", WORKER_BUILD);
+
   if (
     isAllowedOrigin(origin)
   ) {
@@ -255,18 +257,37 @@ export default {
         "/api/auth/",
       )
     ) {
-      const auth =
-        createAuth(env);
+      const auth = createAuth(env);
 
-      const response =
-        await auth.handler(
-          request,
-        );
-
-      return withCors(
-        response,
-        request,
-      );
+      try {
+        const response = await auth.handler(request);
+        const headers = new Headers(response.headers);
+        // Session responses must never be cached by a proxy or browser.
+        headers.set("Cache-Control", "private, no-store, no-cache, max-age=0, must-revalidate");
+        headers.set("Pragma", "no-cache");
+        headers.append("Vary", "Cookie");
+        return withCors(new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        }), request);
+      } catch (error) {
+        const errorName = error instanceof Error ? error.name : "UnknownError";
+        console.error("Better Auth handler failed:", {
+          stage: "better-auth-handler",
+          errorName,
+        });
+        return withCors(json({
+          error: "Сервер авторизации не смог обработать запрос.",
+          code: "auth_handler_failed",
+          diagnosticStage: "better-auth-handler",
+          errorName,
+          workerBuild: WORKER_BUILD,
+        }, {
+          status: 500,
+          headers: { "Cache-Control": "private, no-store, no-cache, max-age=0" },
+        }), request);
+      }
     }
 
     /*

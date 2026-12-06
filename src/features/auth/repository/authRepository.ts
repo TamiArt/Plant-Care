@@ -163,71 +163,136 @@ export async function getCurrentSession():
     user: AuthUser | null;
     session: AuthSession | null;
   }> {
-  /*
-   * Уникальный query-параметр обходит Cache Storage старого service worker,
-   * который ошибочно кешировал GET /api/auth/get-session. cache: no-store
-   * дополнительно запрещает обычное HTTP-кеширование сессии.
-   */
-  const { data, error } =
-    await authClient.$fetch<{
-      user: AuthUser;
-      session: AuthSession;
-    }>("/get-session", {
-      credentials: "include",
-      cache: "no-store",
-      query: {
-        plantcareRequest:
-          Date.now().toString(),
-      },
-    });
-
+  const startedAt = Date.now();
   const browserOnline =
-    typeof navigator === "undefined"
-      ? null
-      : navigator.onLine;
+    typeof navigator === "undefined" ? null : navigator.onLine;
   const cookiesEnabled =
-    typeof navigator === "undefined"
-      ? null
-      : navigator.cookieEnabled;
+    typeof navigator === "undefined" ? null : navigator.cookieEnabled;
+  const requestUrl =
+    typeof window === "undefined"
+      ? "/api/auth/get-session"
+      : new URL("/api/auth/get-session", window.location.origin);
+  if (requestUrl instanceof URL) {
+    requestUrl.searchParams.set("plantcareRequest", String(startedAt));
+  } else {
+    // The browser application always uses the same-origin API route.
+  }
 
-  logGardenSync("auth.session-fetch.completed", {
-    responseReceived: Boolean(data),
-    userPresent: Boolean(data?.user),
-    sessionPresent: Boolean(data?.session),
-    sessionState: error
-      ? "request-failed"
-      : data?.user && data?.session
-        ? "authenticated"
-        : data
-          ? "incomplete-session-response"
-          : "no-active-session",
-    // These browser capability flags help distinguish a missing session
-    // from a connectivity/cookie issue (including VPN or privacy extensions).
-    // Never inspect or log cookie values, headers, email or session tokens.
-    browserOnline,
-    cookiesEnabled,
-    failed: Boolean(error),
-    errorStatus: typeof error?.status === "number" ? error.status : null,
-  }, error ? "error" : data?.user && data?.session ? "info" : "warn");
-
-  if (error) {
+  const requestPath = "/api/auth/get-session";
+  let response: Response;
+  try {
+    response = await fetch(
+      requestUrl.toString(),
+      {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      },
+    );
+  } catch (reason) {
+    const networkError = reason instanceof Error ? reason : new Error("Unknown fetch error");
+    logGardenSync("auth.session-fetch.failed", {
+      httpResponseReceived: false,
+      requestPath,
+      durationMs: Date.now() - startedAt,
+      browserOnline,
+      cookiesEnabled,
+      networkErrorName: networkError.name,
+      networkErrorMessage: networkError.message.slice(0, 240),
+    }, "error");
     throw new Error(
-      getAuthErrorMessage(
-        error,
-        "Не удалось проверить сессию аккаунта.",
-      ),
+      networkError instanceof TypeError
+        ? "Не удалось получить ответ сервера аккаунтов. Проверьте соединение, VPN, блокировщики запросов и доступность /api/auth/get-session. Локальные данные не затронуты."
+        : getErrorMessage(networkError),
     );
   }
 
-  if (!data) {
-    return {
-      user: null,
-      session: null,
+  const responseText = await response.text();
+  let body: unknown = null;
+  let validJson = false;
+  if (responseText.trim()) {
+    try {
+      body = JSON.parse(responseText);
+      validJson = true;
+    } catch {
+      body = null;
+    }
+  } else {
+    validJson = true;
+  }
+
+  const record =
+    typeof body === "object" && body !== null && !Array.isArray(body)
+      ? body as Record<string, unknown>
+      : null;
+  const userPresent = Boolean(record?.user && typeof record.user === "object");
+  const sessionPresent = Boolean(record?.session && typeof record.session === "object");
+  const bodyKind =
+    !responseText.trim() ? "empty"
+      : body === null ? (validJson ? "null" : "invalid-json")
+        : Array.isArray(body) ? "array"
+          : typeof body === "object" ? "object"
+            : typeof body;
+  const sessionState = !response.ok
+    ? "http-error"
+    : userPresent && sessionPresent
+      ? "authenticated"
+      : body === null
+        ? "no-active-session"
+        : "incomplete-session-response";
+
+  logGardenSync("auth.session-fetch.completed", {
+    httpResponseReceived: true,
+    httpStatus: response.status,
+    responseOk: response.ok,
+    redirected: response.redirected,
+    responseType: response.type,
+    contentType: response.headers.get("content-type"),
+    cacheControl: response.headers.get("cache-control"),
+    workerBuild: response.headers.get("x-plantcare-worker-build"),
+    server: response.headers.get("server"),
+    vercelRequestIdPresent: Boolean(response.headers.get("x-vercel-id")),
+    cloudflareRayPresent: Boolean(response.headers.get("cf-ray")),
+    bodyKind,
+    validJson,
+    userPresent,
+    sessionPresent,
+    sessionState,
+    requestPath,
+    durationMs: Date.now() - startedAt,
+    browserOnline,
+    cookiesEnabled,
+  }, response.ok && sessionState === "authenticated" ? "info" : "warn");
+
+  if (!response.ok) {
+    const errorRecord =
+      record && typeof record.error === "object" && record.error !== null
+        ? record.error as Record<string, unknown>
+        : record;
+    const apiError = {
+      code: typeof errorRecord?.code === "string" ? errorRecord.code : undefined,
+      status: response.status,
+      statusText: response.statusText,
     };
+    throw new Error(getAuthErrorMessage(
+      apiError,
+      `Сервер аккаунтов вернул HTTP ${response.status}. Проверьте настройки авторизации и Worker.`,
+    ));
+  }
+
+  if (!validJson || (body !== null && (!record || !userPresent || !sessionPresent))) {
+    throw new Error(
+      "Сервер аккаунтов ответил, но вернул некорректный формат сессии. В техническом отчёте сохранены HTTP-статус и тип ответа без персональных данных.",
+    );
+  }
+
+  if (body === null) {
+    return { user: null, session: null };
   }
 
   return {
-    user: data.user as AuthUser,
-    session: data.session as AuthSession,
+    user: record!.user as AuthUser,
+    session: record!.session as AuthSession,
   };
 }

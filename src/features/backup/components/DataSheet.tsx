@@ -52,6 +52,7 @@ import {
 import {
   logGardenSync,
 } from "../../garden/sync/syncLogger";
+import { SystemDiagnosticsCard } from "./SystemDiagnosticsCard";
 
 import {
   createBackup,
@@ -548,6 +549,8 @@ export function DataSheet({
             }
             onSync={onSync}
           />
+
+          <SystemDiagnosticsCard />
 
           {authUser && (
             <div className="mb-4 rounded-2xl border border-border bg-card p-4">

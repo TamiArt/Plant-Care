@@ -35,4 +35,7 @@ test("session checks bypass legacy service worker and browser caches", () => {
 
   assert.match(source, /plantcareRequest/);
   assert.match(source, /cache:\s*"no-store"/);
+  assert.match(source, /httpResponseReceived: true/);
+  assert.match(source, /httpResponseReceived: false/);
+  assert.doesNotMatch(source, /responseReceived: Boolean\(data\)/);
 });
