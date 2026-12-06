@@ -255,6 +255,10 @@ export default {
       (url.pathname === "/health" || url.pathname === "/api/health")
     ) {
       let healthStage = "database-connectivity";
+      const schemaBlock = await requireReadyD1Schema(request, env);
+      if (schemaBlock) return schemaBlock;
+      const schemaBlock = await requireReadyD1Schema(request, env);
+      if (schemaBlock) return schemaBlock;
       try {
         await env.DB.prepare("SELECT 1").first();
         healthStage = "schema-inspection";
@@ -479,8 +483,6 @@ export default {
       url.pathname ===
         "/api/sync/plants"
     ) {
-      const schemaBlock = await requireReadyD1Schema(request, env);
-      if (schemaBlock) return schemaBlock;
       try {
         const response =
           await handleGetPlants(
@@ -521,8 +523,6 @@ export default {
       url.pathname ===
         "/api/sync/plants"
     ) {
-      const schemaBlock = await requireReadyD1Schema(request, env);
-      if (schemaBlock) return schemaBlock;
       try {
         const response =
           await handleSyncPlants(

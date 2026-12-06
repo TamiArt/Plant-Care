@@ -121,3 +121,11 @@ test("Worker independently blocks plant and photo writes when the D1 schema is i
   assert.match(source, /const schemaBlock = await requireReadyD1Schema\(request, env\)/g);
   assert.match(source, /phone-sync-migration-guard-v5/);
 });
+
+
+test("manual production Worker deployment verifies v5 while allowing a fail-closed incomplete D1 schema", () => {
+  const workflow = readFileSync(".github/workflows/deploy-production-worker.yml", "utf8");
+  assert.match(workflow, /phone-sync-migration-guard-v5/);
+  assert.match(workflow, /Server-side sync guard remains active/);
+  assert.doesNotMatch(workflow, /result\.schemaReady !== true \|\| result\.workerBuild/);
+});

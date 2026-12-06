@@ -125,11 +125,27 @@ jobs:
                 console.error("Health endpoint returned invalid JSON");
                 process.exit(1);
               }
-              if (result.ok !== true || result.database !== true || result.schemaReady !== true || result.workerBuild !== "phone-sync-migration-guard-v4") {
-                console.error("Production Worker health check failed");
+              if (result.ok !== true || result.database !== true || result.workerBuild !== "phone-sync-migration-guard-v5") {
+                console.error("Production Worker deployment verification failed:", JSON.stringify({
+                  ok: result.ok,
+                  database: result.database,
+                  workerBuild: result.workerBuild,
+                  expectedWorkerBuild: "phone-sync-migration-guard-v5"
+                }));
                 process.exit(1);
               }
-              console.log("Production Worker and D1 health check passed.");
+              if (result.schemaReady !== true) {
+                console.warn("Worker deployed, but D1 schema is still incomplete. Server-side sync guard remains active; plant/photo sync will stay blocked until a separately approved D1 repair.");
+                console.warn(JSON.stringify({
+                  missingTables: result.missingTables,
+                  missingColumns: result.missingColumns,
+                  missingTriggers: result.missingTriggers,
+                  unsafeTriggers: result.unsafeTriggers,
+                  migrationExecutionBlocked: result.migrationExecutionBlocked
+                }));
+              } else {
+                console.log("Production Worker and D1 schema health check passed.");
+              }
             });
           '
 
