@@ -21,7 +21,7 @@ export interface Env extends AuthEnv {
 }
 
 // Bump this marker when a production Worker change needs runtime verification.
-const WORKER_BUILD = "phone-sync-migration-guard-v4";
+const WORKER_BUILD = "phone-sync-migration-guard-v5";
 
 function json(
   data: unknown,
