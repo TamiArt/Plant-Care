@@ -692,8 +692,7 @@ export function DataSheet({
             </p>
 
             <p className="mb-3 text-xs text-muted-foreground">
-              Скачать резервную копию
-              данных PlantCare.
+              Скачать растения, заметки и настройки PlantCare. Фотографии (Blob) в JSON не входят.
             </p>
 
             <button

@@ -230,6 +230,18 @@ export function AppOverlays(props: AppOverlayProps) {
             setAuthSheetOpen(true);
           }}
           onLogout={async () => {
+            if (
+              garden.plants.length > 0 &&
+              (garden.syncError ||
+                garden.syncStatus === "error" ||
+                garden.syncStatus === "offline" ||
+                garden.syncStatus === "syncing")
+            ) {
+              return {
+                ok: false,
+                error: "Синхронизация не подтверждена. Выход очистит растения и фотографии из локального IndexedDB. Не выходите до восстановления синхронизации. JSON-резервная копия не включает бинарные фотографии.",
+              };
+            }
             const logoutResult = await auth.logout();
             if (!logoutResult.ok) return logoutResult;
             const clearResult = await garden.clearGarden();
