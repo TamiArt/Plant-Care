@@ -133,7 +133,7 @@ async function collectDiagnostics(): Promise<DiagnosticReport> {
     (async () => {
       const db = await getGardenDb();
       const stores = Array.from(db.objectStoreNames);
-      const requiredStores = ["plants", "photos", "meta"];
+      const requiredStores: Array<"plants" | "photos" | "meta"> = ["plants", "photos", "meta"];
       const missingStores = requiredStores.filter(name => !stores.includes(name));
       if (missingStores.length > 0) {
         throw new Error(`В IndexedDB отсутствуют хранилища: ${missingStores.join(", ")}. Диагностика остановлена без изменений.`);
