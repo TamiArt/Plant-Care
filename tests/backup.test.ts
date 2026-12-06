@@ -26,7 +26,7 @@ const plant: UserPlant = {
   reminders: [{ id: "reminder-1", title: "Пересадить", date: "2026-08-10", done: false }],
 };
 
-test("round-trips all garden data, global notes and portable settings in backup v2", () => {
+test("round-trips garden data, global notes and portable settings in full backup v3", () => {
   const globalNotes: BackupGlobalNote[] = [{
     id: "global-note-1",
     date: "2026-10-15",
@@ -48,11 +48,13 @@ test("round-trips all garden data, global notes and portable settings in backup 
   assert.deepEqual(result.backup?.globalNotes, globalNotes);
 });
 
-test("migrates a legacy v1 backup without losing plants", () => {
+test("migrates a legacy v1 backup without losing plants or compatibility", () => {
   const result = parseBackup({ version: 1, exportedAt: "2025-01-01T00:00:00.000Z", plants: [plant] });
 
   assert.equal(result.migratedFrom, 1);
-  assert.equal(result.backup?.version, 2);
+  assert.equal(result.backup?.version, 3);
+  assert.equal(result.backup?.photosIncluded, false);
+  assert.deepEqual(result.backup?.photos, []);
   assert.equal(result.backup?.plants[0].nickname, "Моя монстера");
   assert.equal(result.backup?.settings.lastActiveTab, "home");
   assert.equal(result.backup?.globalNotes, undefined);
@@ -92,4 +94,53 @@ test("merges only plants with new identifiers", () => {
 
   assert.equal(result.addedCount, 1);
   assert.deepEqual(result.plants.map(item => item.id), ["plant-1", "plant-2"]);
+});
+
+test("full backup round-trips binary photo Blobs and metadata", async () => {
+  const bytes = new Uint8Array([0, 1, 2, 127, 128, 254, 255]);
+  const photo = {
+    id: "photo-1",
+    plantId: "plant-1",
+    blob: new Blob([bytes], { type: "image/png" }),
+    mimeType: "image/png",
+    width: 120,
+    height: 90,
+    createdAt: "2026-07-22T10:00:00.000Z",
+  };
+  const { createFullBackup, restoreBackupPhotos } = await import("../src/features/backup/backup.ts");
+  const backup = await createFullBackup([{ ...plant, photoId: "photo-1", photoIds: ["photo-1"] }], undefined, [], [photo]);
+  const parsed = parseBackup(JSON.parse(serializeBackup(backup)));
+  assert.equal(parsed.backup?.photosIncluded, true);
+  assert.equal(parsed.backup?.photos.length, 1);
+  const restored = restoreBackupPhotos(parsed.backup!.photos);
+  assert.equal(restored[0].blob.size, bytes.length);
+  assert.equal(restored[0].blob.type, "image/png");
+  assert.deepEqual(new Uint8Array(await restored[0].blob.arrayBuffer()), bytes);
+});
+
+test("full backup refuses to export a referenced photo when its Blob is missing", async () => {
+  const { createFullBackup } = await import("../src/features/backup/backup.ts");
+  await assert.rejects(
+    () => createFullBackup([{ ...plant, photoId: "missing-photo", photoIds: ["missing-photo"] }], undefined, [], []),
+    /Не найдена локальная фотография/,
+  );
+});
+
+test("rejects damaged binary photo payloads before restore", () => {
+  const invalid = {
+    app: "plantcare",
+    version: 3,
+    plants: [{ ...plant, photoId: "photo-1", photoIds: ["photo-1"] }],
+    photos: [{
+      id: "photo-1",
+      plantId: "plant-1",
+      mimeType: "image/png",
+      width: 1,
+      height: 1,
+      createdAt: "2026-07-22T10:00:00.000Z",
+      byteLength: 2,
+      dataBase64: "AQ==",
+    }],
+  };
+  assert.equal(parseBackup(invalid).backup, null);
 });
