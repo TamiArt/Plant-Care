@@ -432,11 +432,12 @@ export function useGarden() {
       nextPlants: UserPlant[],
       photos: PlantPhoto[],
       mode: "replace" | "merge",
+      photosIncluded: boolean,
     ): Promise<GardenOperationResult> => {
       const importTime = nowIso();
       const sanitized = nextPlants.map(plant => sanitizeImportedPlant(plant, importTime));
       return execute(async () => {
-        await importGardenBackupInDb(sanitized, photos, mode);
+        await importGardenBackupInDb(sanitized, photos, mode, photosIncluded);
         setPlants(await getAllPlants());
       });
     },
