@@ -101,7 +101,7 @@ test("full backup round-trips binary photo Blobs and metadata", async () => {
   const photo = {
     id: "photo-1",
     plantId: "plant-1",
-    blob: new Blob([bytes], { type: "image/png" }),
+    blob: new Blob([bytes.buffer as ArrayBuffer], { type: "image/png" }),
     mimeType: "image/png",
     width: 120,
     height: 90,
