@@ -383,7 +383,7 @@ export function parseBackup(
   }
 
   if (
-    version === BACKUP_VERSION &&
+    version >= 2 &&
     raw.app !== "plantcare"
   ) {
     return {
@@ -413,6 +413,7 @@ export function parseBackup(
     return { backup: null, error: "Полная резервная копия v3 не содержит списка фотографий." };
   }
   const plantIds = new Set((plants as UserPlant[]).map(plant => plant.id));
+  const referencesByPlant = new Map((plants as UserPlant[]).map(plant => [plant.id, new Set(getPlantPhotoIds(plant))]));
   const seenPhotoIds = new Set<string>();
   const photos: BackupPhoto[] = [];
   if (photosIncluded) {
@@ -421,6 +422,7 @@ export function parseBackup(
         !isRecord(item) ||
         typeof item.id !== "string" || !item.id ||
         typeof item.plantId !== "string" || !plantIds.has(item.plantId) ||
+        !referencesByPlant.get(item.plantId)?.has(item.id) ||
         typeof item.mimeType !== "string" || !item.mimeType ||
         typeof item.width !== "number" || !Number.isFinite(item.width) || item.width < 0 ||
         typeof item.height !== "number" || !Number.isFinite(item.height) || item.height < 0 ||
@@ -438,6 +440,16 @@ export function parseBackup(
       }
       seenPhotoIds.add(item.id);
       photos.push(item as unknown as BackupPhoto);
+    }
+  }
+
+  if (photosIncluded) {
+    for (const [plantId, photoIds] of referencesByPlant) {
+      for (const photoId of photoIds) {
+        if (!seenPhotoIds.has(photoId)) {
+          return { backup: null, error: "В полной резервной копии отсутствует Blob фотографии " + photoId + " растения " + plantId + "." };
+        }
+      }
     }
   }
 
