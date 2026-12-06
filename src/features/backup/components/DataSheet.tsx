@@ -46,6 +46,7 @@ import {
 } from "../../garden/sync/photos/photoSyncDiagnostics";
 import {
   getAllPlantPhotos,
+  getAllPlantRecords,
 } from "../../garden/repository/gardenRepository";
 import {
   getPlantPhotoIds,
@@ -284,8 +285,11 @@ export function DataSheet({
     setStatus("idle");
     setErrorMsg("");
     try {
-      const localPhotos = await getAllPlantPhotos();
-      const backup = await createFullBackup(plants, settings, globalNotes, localPhotos);
+      const [localPhotos, allPlantRecords] = await Promise.all([
+        getAllPlantPhotos(),
+        getAllPlantRecords(),
+      ]);
+      const backup = await createFullBackup(allPlantRecords, settings, globalNotes, localPhotos);
       downloadBackup(backup);
       logGardenSync("backup.full-export.completed", {
         plantCount: backup.plants.length,
