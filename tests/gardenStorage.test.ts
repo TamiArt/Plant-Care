@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { GARDEN_STORAGE_KEY, loadGarden, migrateStoredPlant, saveGarden } from "../src/features/garden/repository/storage.ts";
 import type { UserPlant } from "../src/features/garden/types.ts";
 

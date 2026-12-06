@@ -232,9 +232,15 @@ export function useGarden() {
           }
         } catch (legacyError) {
           legacyMigrationWarning = `Не удалось безопасно перенести старые данные: ${errorMessage(legacyError)} Исходный localStorage не удалялся; существующие данные IndexedDB будут загружены отдельно.`;
+          let legacySourcePreserved = false;
+          try {
+            legacySourcePreserved = localStorage.getItem("plantcare_v1") !== null;
+          } catch {
+            // The storage error is already reported above; do not mask it.
+          }
           logGardenSync("garden.migration-legacy.failed", {
             error: errorMessage(legacyError),
-            legacySourcePreserved: localStorage.getItem("plantcare_v1") !== null,
+            legacySourcePreserved,
           }, "error");
         }
 
