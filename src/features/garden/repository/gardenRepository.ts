@@ -219,6 +219,70 @@ export async function getAllPlantPhotos():
   );
 }
 
+/** Atomically restores plant metadata and photo Blobs from a validated backup. */
+export async function importGardenBackup(
+  plants: UserPlant[],
+  photos: PlantPhoto[],
+  mode: "replace" | "merge",
+): Promise<{ importedPlantCount: number; importedPhotoCount: number }> {
+  const database = await getGardenDb();
+  const transaction = database.transaction(["plants", "photos"], "readwrite");
+  const plantStore = transaction.objectStore("plants");
+  const photoStore = transaction.objectStore("photos");
+
+  try {
+    const existingPlants = await plantStore.getAll();
+    const existingPhotos = await photoStore.getAll();
+    const existingPlantIds = new Set(existingPlants.map(plant => plant.id));
+    const existingPhotoById = new Map(existingPhotos.map(photo => [photo.id, photo]));
+    const incomingPlantIds = new Set(plants.map(plant => plant.id));
+
+    for (const photo of photos) {
+      if (!incomingPlantIds.has(photo.plantId)) {
+        throw new Error("Резервная копия содержит фотографию без соответствующего растения.");
+      }
+      const existing = existingPhotoById.get(photo.id);
+      if (mode === "merge" && existing && existing.plantId !== photo.plantId) {
+        throw new Error("Конфликт ID фотографии " + photo.id + ": она уже принадлежит другому растению. Импорт отменён без перезаписи данных.");
+      }
+    }
+
+    let importedPlantCount = 0;
+    let importedPhotoCount = 0;
+    if (mode === "replace") {
+      await plantStore.clear();
+      await photoStore.clear();
+      for (const plant of plants) {
+        await plantStore.put(normalizePlantRecord(plant));
+        importedPlantCount += 1;
+      }
+      for (const photo of photos) {
+        await photoStore.put(photo);
+        importedPhotoCount += 1;
+      }
+    } else {
+      for (const plant of plants) {
+        if (!existingPlantIds.has(plant.id)) {
+          await plantStore.put(normalizePlantRecord(plant));
+          importedPlantCount += 1;
+        }
+      }
+      for (const photo of photos) {
+        if (!existingPhotoById.has(photo.id)) {
+          await photoStore.put(photo);
+          importedPhotoCount += 1;
+        }
+      }
+    }
+
+    await transaction.done;
+    return { importedPlantCount, importedPhotoCount };
+  } catch (error) {
+    try { transaction.abort(); } catch { /* transaction may already be inactive */ }
+    throw error;
+  }
+}
+
 export async function savePlant(
   plant: UserPlant,
   newPhoto?:
