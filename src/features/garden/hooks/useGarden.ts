@@ -5,7 +5,7 @@ import {
   useState,
 } from "react";
 
-import type { UserPlant } from "../types";
+import type { PlantPhoto, UserPlant } from "../types";
 
 
 import {
@@ -15,6 +15,7 @@ import {
   replaceAllPlantRecords,
   resolveSyncedPlantRecords,
   replacePlants as replacePlantsInDb,
+  importGardenBackup as importGardenBackupInDb,
 } from "../repository/gardenRepository";
 
 import {
@@ -426,6 +427,22 @@ export function useGarden() {
       [execute],
     );
 
+  const importBackup = useCallback(
+    async (
+      nextPlants: UserPlant[],
+      photos: PlantPhoto[],
+      mode: "replace" | "merge",
+    ): Promise<GardenOperationResult> => {
+      const importTime = nowIso();
+      const sanitized = nextPlants.map(plant => sanitizeImportedPlant(plant, importTime));
+      return execute(async () => {
+        await importGardenBackupInDb(sanitized, photos, mode);
+        setPlants(await getAllPlants());
+      });
+    },
+    [execute],
+  );
+
   const reload =
     useCallback(
       async (): Promise<
@@ -665,6 +682,7 @@ export function useGarden() {
     ...plantActions,
 
     replacePlants,
+    importBackup,
 
     waterPlant:
       (id: string) =>
