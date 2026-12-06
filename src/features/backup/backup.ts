@@ -349,7 +349,7 @@ export function restoreBackupPhotos(photos: BackupPhoto[]): PlantPhoto[] {
       width: photo.width,
       height: photo.height,
       createdAt: photo.createdAt,
-      blob: new Blob([bytes], { type: photo.mimeType }),
+      blob: new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], { type: photo.mimeType }),
     };
   });
 }
