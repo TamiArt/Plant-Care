@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  deletePhoto,
   savePhoto,
 } from "../worker/photos/photoRepository.ts";
 
@@ -143,4 +144,16 @@ test("savePhoto does not silently revive a deleted photo from stale local metada
     "conflict",
   );
   assert.equal(mock.writeCount, 0);
+});
+
+
+test("deletePhoto writes a tombstone instead of physically deleting the Blob row", async () => {
+  const mock = createEnv([]);
+  await deletePhoto(mock.env, "user-1", "photo-1");
+  const sql = mock.statements[0];
+  assert.match(sql, /UPDATE plant_photos/);
+  assert.match(sql, /deleted_at = COALESCE\(deleted_at, CURRENT_TIMESTAMP\)/);
+  assert.match(sql, /deleted_at IS NULL/);
+  assert.doesNotMatch(sql, /DELETE FROM plant_photos/);
+  assert.equal(mock.writeCount, 1);
 });

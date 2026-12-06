@@ -288,8 +288,14 @@ export async function downloadPhotoFromCloud(
     );
   }
 
-  const blob =
-    await response.blob();
+  const blob = await response.blob();
+  const declaredLength = Number(response.headers.get("Content-Length"));
+  if (!(blob instanceof Blob) || blob.size <= 0) {
+    throw new Error("Облако вернуло пустой Blob фотографии; локальная запись не будет перезаписана.");
+  }
+  if (Number.isFinite(declaredLength) && declaredLength > 0 && declaredLength !== blob.size) {
+    throw new Error(`Размер скачанной фотографии не совпадает с Content-Length: ожидалось ${declaredLength}, получено ${blob.size} байт.`);
+  }
 
   logGardenSync("photo.download.completed", {
     httpStatus: response.status,

@@ -1,4 +1,4 @@
-import type { UserPlant } from "../types";
+import type { PlantPhoto, UserPlant } from "../types";
 import { getPlantPhotoIds } from "./photos";
 
 export function getReferencedPlantPhotoIds(
@@ -86,4 +86,33 @@ export function findDuplicatePhotoReferences(
       photoId,
       plantIds: [...plantIds],
     }));
+}
+
+
+/**
+ * A gallery reference is satisfied only by a non-empty Blob stored under the
+ * same photo ID and owning plant. A metadata-only IndexedDB row is not a photo.
+ */
+export function findMissingOrInvalidPlantPhotoIds(
+  plants: UserPlant[],
+  localPhotos: Array<Pick<PlantPhoto, "id" | "plantId" | "blob">>,
+): string[] {
+  const ownersByPhotoId = new Map<string, Set<string>>();
+  for (const plant of plants) {
+    if (plant.deletedAt !== null) continue;
+    for (const photoId of getPlantPhotoIds(plant)) {
+      const owners = ownersByPhotoId.get(photoId) ?? new Set<string>();
+      owners.add(plant.id);
+      ownersByPhotoId.set(photoId, owners);
+    }
+  }
+  const photosById = new Map(localPhotos.map(photo => [photo.id, photo]));
+  return [...ownersByPhotoId.keys()].filter(photoId => {
+    const owners = ownersByPhotoId.get(photoId);
+    const photo = photosById.get(photoId);
+    return !owners || owners.size !== 1 || !photo ||
+      photo.plantId !== [...owners][0] ||
+      !(photo.blob instanceof Blob) ||
+      photo.blob.size <= 0;
+  });
 }
