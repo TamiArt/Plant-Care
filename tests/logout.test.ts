@@ -25,7 +25,7 @@ test("application signs out before clearing local garden state", () => {
     source.indexOf("onImport={"),
   );
 
-  const protection = logoutHandler.indexOf("garden.syncError");
+  const protection = logoutHandler.indexOf('garden.syncStatus !== "synced"');
   const signOut = logoutHandler.indexOf("await auth.logout()");
   const clearGarden = logoutHandler.indexOf("await garden.clearGarden()");
 
