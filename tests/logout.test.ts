@@ -30,6 +30,7 @@ test("application signs out before clearing local garden state", () => {
   const clearGarden = logoutHandler.indexOf("await garden.clearGarden()");
 
   assert.ok(protection > -1 && protection < signOut);
+  assert.match(logoutHandler, /garden.syncStatus !== "synced"/);
   assert.match(logoutHandler, /локального IndexedDB/);
   assert.ok(signOut > -1);
   assert.ok(clearGarden > signOut);

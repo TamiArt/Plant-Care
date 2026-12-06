@@ -288,6 +288,9 @@ export function useGarden() {
 
           if (markAsLocalChange) {
             setLocalChangeVersion(version => version + 1);
+            // A local write makes the garden unsynced immediately, before the
+            // event-driven sync effect gets a chance to start.
+            setSyncStatus("idle");
           }
 
           setStorageError(
