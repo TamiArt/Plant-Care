@@ -1,4 +1,4 @@
-import type { WateringStatus } from "../model/watering";
+import { normalizeWateringInterval, type WateringStatus } from "../model/watering";
 
 function WaterDrop({
   filled,
@@ -34,15 +34,16 @@ function WaterDrop({
 
 export function WateringIndicator({ status, interval }: { status: WateringStatus; interval: number }) {
   const maximumDrops = 10;
-  const total = Math.min(Math.max(0, interval), maximumDrops);
+  const safeInterval = normalizeWateringInterval(interval);
+  const total = Math.min(safeInterval, maximumDrops);
   const urgent = status.color === "red";
   const muted = status.color === "gray";
   const warning = status.color === "yellow";
   const filled = urgent
     ? 0
-    : interval <= maximumDrops
+    : safeInterval <= maximumDrops
       ? Math.max(0, status.daysUntil)
-      : Math.round((Math.max(0, status.daysUntil) / interval) * maximumDrops);
+      : Math.round((Math.max(0, status.daysUntil) / safeInterval) * maximumDrops);
   const labelColor = urgent
     ? "text-red-500"
     : status.color === "yellow"
