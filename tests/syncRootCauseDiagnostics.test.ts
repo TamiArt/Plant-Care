@@ -91,8 +91,9 @@ test("technical diagnostics independently inspect auth, Worker/D1 and local Inde
   const source = readFileSync("src/features/backup/components/SystemDiagnosticsCard.tsx", "utf8");
   assert.match(source, /\/api\/health/);
   assert.match(source, /\/api\/auth\/get-session/);
-  assert.match(source, /getAllPlantRecords\(\)/);
-  assert.match(source, /getAllPlantPhotos\(\)/);
+  assert.match(source, /db\.transaction\(requiredStores, "readonly"\)/);
+  assert.match(source, /objectStore\("plants"\)\.getAll\(\)/);
+  assert.match(source, /objectStore\("photos"\)\.getAll\(\)/);
   assert.match(source, /Скопировать полный отчёт/);
   assert.match(source, /credentials: "include"/);
   assert.match(source, /cache: "no-store"/);
