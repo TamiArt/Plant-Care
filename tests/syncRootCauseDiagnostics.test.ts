@@ -22,10 +22,10 @@ test("frontend checks the exact deployed Worker build and D1 health before sync"
   const client = readFileSync("src/features/garden/sync/syncRepository.ts", "utf8");
   const worker = readFileSync("worker/index.ts", "utf8");
   assert.match(client, /\/health/);
-  assert.match(client, /phone-sync-migration-guard-v4/);
+  assert.match(client, /phone-sync-migration-guard-v5/);
   assert.match(client, /worker\.runtime-version-mismatch/);
   assert.match(worker, /url\.pathname === "\/api\/health"/);
-  assert.match(worker, /phone-sync-migration-guard-v4/);
+  assert.match(worker, /phone-sync-migration-guard-v5/);
   assert.match(worker, /database: true/);
   assert.match(worker, /pendingMigrations: schema.pendingMigrations/);
   assert.match(worker, /appliedMigrations: schema.appliedMigrations/);
@@ -84,4 +84,30 @@ test("auth session is rechecked when a mounted app returns to the foreground", (
   assert.match(source, /addEventListener\("focus", recheckSession\)/);
   assert.match(source, /addEventListener\("pageshow", recheckSession\)/);
   assert.match(source, /addEventListener\("visibilitychange", recheckSession\)/);
+});
+
+
+test("technical diagnostics independently inspect auth, Worker/D1 and local IndexedDB without writes", () => {
+  const source = readFileSync("src/features/backup/components/SystemDiagnosticsCard.tsx", "utf8");
+  assert.match(source, /\/api\/health/);
+  assert.match(source, /\/api\/auth\/get-session/);
+  assert.match(source, /getAllPlantRecords\(\)/);
+  assert.match(source, /getAllPlantPhotos\(\)/);
+  assert.match(source, /Скопировать полный отчёт/);
+  assert.match(source, /credentials: "include"/);
+  assert.match(source, /cache: "no-store"/);
+  assert.doesNotMatch(source, /method: "POST"|method: "PUT"|method: "DELETE"|syncNow|syncGarden/);
+});
+
+test("auth and Worker responses expose no-store cache policy and deployed build marker", () => {
+  const worker = readFileSync("worker/index.ts", "utf8");
+  const vercel = JSON.parse(readFileSync("vercel.json", "utf8"));
+  assert.match(worker, /X-PlantCare-Worker-Build/);
+  assert.match(worker, /private, no-store, no-cache/);
+  assert.match(worker, /auth_handler_failed/);
+  assert.match(worker, /phone-sync-migration-guard-v5/);
+  const apiHeaders = vercel.headers.find((entry: { source: string }) => entry.source === "/api/:path*");
+  assert.ok(apiHeaders);
+  assert.ok(apiHeaders.headers.some((header: { key: string; value: string }) => header.key === "Cache-Control" && header.value.includes("no-store")));
+  assert.ok(apiHeaders.headers.some((header: { key: string; value: string }) => header.key === "Vercel-CDN-Cache-Control" && header.value === "no-store"));
 });
