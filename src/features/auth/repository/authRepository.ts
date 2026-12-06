@@ -208,7 +208,20 @@ export async function getCurrentSession():
     );
   }
 
-  const responseText = await response.text();
+  let responseText: string;
+  try {
+    responseText = await response.text();
+  } catch (reason) {
+    const bodyError = reason instanceof Error ? reason : new Error("Response body read failed");
+    logGardenSync("auth.session-body-read.failed", {
+      httpResponseReceived: true,
+      httpStatus: response.status,
+      durationMs: Date.now() - startedAt,
+      errorName: bodyError.name,
+      errorMessage: bodyError.message.slice(0, 240),
+    }, "error");
+    throw new Error("Ответ сервера аккаунтов получен, но его тело не удалось прочитать. Проверьте прокси и сетевое соединение.");
+  }
   let body: unknown = null;
   let validJson = false;
   if (responseText.trim()) {
@@ -218,8 +231,6 @@ export async function getCurrentSession():
     } catch {
       body = null;
     }
-  } else {
-    validJson = true;
   }
 
   const record =
@@ -238,7 +249,7 @@ export async function getCurrentSession():
     ? "http-error"
     : userPresent && sessionPresent
       ? "authenticated"
-      : body === null
+      : validJson && body === null
         ? "no-active-session"
         : "incomplete-session-response";
 

@@ -21,7 +21,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 async function readJson(response: Response): Promise<unknown> {
   const text = await response.text();
-  if (!text.trim()) return null;
+  if (!text.trim()) return { __diagnosticBodyKind: "empty" };
   try { return JSON.parse(text) as unknown; } catch { return { invalidJson: true }; }
 }
 
@@ -63,6 +63,7 @@ async function collectDiagnostics(): Promise<DiagnosticReport> {
         httpStatus: response.status,
         responseOk: response.ok,
         workerBuild: data.workerBuild ?? response.headers.get("x-plantcare-worker-build"),
+        bodyKind: data.__diagnosticBodyKind === "empty" ? "empty" : data.invalidJson === true ? "invalid-json" : isRecord(body) ? "object" : body === null ? "null" : typeof body,
         database: data.database ?? null,
         schemaReady: data.schemaReady ?? null,
         missingTables: data.missingTables ?? [],
@@ -120,7 +121,7 @@ async function collectDiagnostics(): Promise<DiagnosticReport> {
         workerBuild: response.headers.get("x-plantcare-worker-build"),
         userPresent: Boolean(data?.user),
         sessionPresent: Boolean(data?.session),
-        bodyKind: body === null ? "null" : data ? "object" : Array.isArray(body) ? "array" : typeof body,
+        bodyKind: data?.__diagnosticBodyKind === "empty" ? "empty" : data?.invalidJson === true ? "invalid-json" : body === null ? "null" : data ? "object" : Array.isArray(body) ? "array" : typeof body,
         durationMs: Date.now() - startedAt,
         vercelRequestIdPresent: Boolean(response.headers.get("x-vercel-id")),
         cloudflareRayPresent: Boolean(response.headers.get("cf-ray")),
