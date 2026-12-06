@@ -224,6 +224,7 @@ export async function importGardenBackup(
   plants: UserPlant[],
   photos: PlantPhoto[],
   mode: "replace" | "merge",
+  photosIncluded: boolean,
 ): Promise<{ importedPlantCount: number; importedPhotoCount: number }> {
   const database = await getGardenDb();
   const transaction = database.transaction(["plants", "photos"], "readwrite");
@@ -254,7 +255,9 @@ export async function importGardenBackup(
     let importedPhotoCount = 0;
     if (mode === "replace") {
       await plantStore.clear();
-      await photoStore.clear();
+      // Legacy v1/v2 JSON files never contained Blob data. Preserve the current
+      // photo store when importing them instead of deleting photos we cannot restore.
+      if (photosIncluded) await photoStore.clear();
       for (const plant of plants) {
         await plantStore.put(normalizePlantRecord(plant));
         importedPlantCount += 1;
