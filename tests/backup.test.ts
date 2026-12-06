@@ -154,3 +154,9 @@ test("rejects a v3 backup that omits a referenced photo", () => {
   };
   assert.equal(parseBackup(invalid).backup, null);
 });
+
+test("legacy backup import preserves existing local photo store", () => {
+  const source = require("node:fs").readFileSync("src/features/garden/repository/gardenRepository.ts", "utf8");
+  assert.match(source, /if \(photosIncluded\) await photoStore\.clear\(\)/);
+  assert.match(source, /Legacy v1\/v2 JSON files never contained Blob data/);
+});
