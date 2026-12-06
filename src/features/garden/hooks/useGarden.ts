@@ -150,7 +150,9 @@ function sanitizeImportedPlant(
             .photoId
         : null,
 
-    deletedPhotoIds: [],
+    deletedPhotoIds: Array.isArray(withoutLegacyPhoto.deletedPhotoIds)
+      ? [...new Set(withoutLegacyPhoto.deletedPhotoIds.filter((id): id is string => typeof id === "string"))]
+      : [],
 
     createdAt:
       createdAtFromPlant(
@@ -161,7 +163,11 @@ function sanitizeImportedPlant(
     updatedAt:
       importTime,
 
-    deletedAt: null,
+    deletedAt:
+      typeof withoutLegacyPhoto.deletedAt === "string" &&
+      Number.isFinite(Date.parse(withoutLegacyPhoto.deletedAt))
+        ? withoutLegacyPhoto.deletedAt
+        : null,
   };
 }
 
