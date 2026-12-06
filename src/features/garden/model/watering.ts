@@ -1,6 +1,14 @@
 import type { UserPlant } from "../types";
 
 const DAY_MS = 86_400_000;
+const DEFAULT_WATERING_INTERVAL_DAYS = 7;
+
+/** Keeps legacy or damaged interval values from producing an empty watering indicator. */
+export function normalizeWateringInterval(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.max(1, Math.round(value))
+    : DEFAULT_WATERING_INTERVAL_DAYS;
+}
 
 export interface WateringStatus {
   label: string;
@@ -70,7 +78,7 @@ export function getWateringStatus(plant: UserPlant, now: number = Date.now()): W
     return { label: "Полейте сегодня", color: "gray", daysUntil: 0, urgency: 0.5 };
   }
 
-  const daysUntil = plant.wateringInterval - daysSince(lastWatering, now);
+  const daysUntil = normalizeWateringInterval(plant.wateringInterval) - daysSince(lastWatering, now);
   if (daysUntil <= 0) {
     return {
       label: daysUntil === 0 ? "Полейте сегодня" : `Просрочено ${Math.abs(daysUntil)} дн.`,
