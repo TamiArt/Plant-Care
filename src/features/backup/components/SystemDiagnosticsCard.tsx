@@ -37,12 +37,25 @@ async function collectDiagnostics(): Promise<DiagnosticReport> {
   const tasks = await Promise.allSettled([
     (async () => {
       const startedAt = Date.now();
-      const response = await fetch("/api/health", {
-        method: "GET",
-        credentials: "include",
-        cache: "no-store",
-        headers: { Accept: "application/json" },
-      });
+      let response: Response;
+      try {
+        response = await fetch("/api/health", {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        });
+      } catch (reason) {
+        const error = reason instanceof Error ? reason : new Error("Network error");
+        report.worker = {
+          httpResponseReceived: false,
+          requestPath: "/api/health",
+          durationMs: Date.now() - startedAt,
+          networkErrorName: error.name,
+          networkErrorMessage: error.message.slice(0, 240),
+        };
+        throw error;
+      }
       const body = await readJson(response);
       const data = isRecord(body) ? body : {};
       report.worker = {
@@ -73,12 +86,27 @@ async function collectDiagnostics(): Promise<DiagnosticReport> {
       const startedAt = Date.now();
       const url = new URL("/api/auth/get-session", window.location.origin);
       url.searchParams.set("plantcareDiagnostic", String(startedAt));
-      const response = await fetch(url, {
-        method: "GET",
-        credentials: "include",
-        cache: "no-store",
-        headers: { Accept: "application/json" },
-      });
+      let response: Response;
+      try {
+        response = await fetch(url, {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        });
+      } catch (reason) {
+        const error = reason instanceof Error ? reason : new Error("Network error");
+        report.auth = {
+          httpResponseReceived: false,
+          requestPath: "/api/auth/get-session",
+          durationMs: Date.now() - startedAt,
+          networkErrorName: error.name,
+          networkErrorMessage: error.message.slice(0, 240),
+          browserOnline: navigator.onLine,
+          cookiesEnabled: navigator.cookieEnabled,
+        };
+        throw error;
+      }
       const body = await readJson(response);
       const data = isRecord(body) ? body : null;
       report.auth = {

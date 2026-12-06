@@ -41,7 +41,12 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       const data: unknown = await response.json().catch(() => null);
       const record = isRecord(data) ? data : {};
       const workerBuild = typeof record.workerBuild === "string" ? record.workerBuild : null;
-      const expectedBuild = "phone-sync-migration-guard-v5";
+      const expectedBuild = "phone-sync-migration-guard-v4";
+      const supportedBuilds = [
+        expectedBuild,
+        "phone-sync-migration-guard-v5",
+      ];
+      const buildMatches = typeof workerBuild === "string" && supportedBuilds.includes(workerBuild);
       const schemaReady = record.schemaReady === true;
       const missingTables = Array.isArray(record.missingTables)
         ? record.missingTables.filter((item): item is string => typeof item === "string")
@@ -84,7 +89,7 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       const healthy = response.ok &&
         record.ok === true &&
         record.database === true &&
-        workerBuild === expectedBuild &&
+        buildMatches &&
         schemaReady;
 
       logGardenSync("worker.runtime-probe", {
@@ -114,7 +119,8 @@ async function probeWorkerRuntime(force = false): Promise<void> {
         diagnosticErrorName,
         workerBuild,
         expectedBuild,
-        buildMatches: workerBuild === expectedBuild,
+        buildMatches,
+        supportedBuilds: supportedBuilds.join(","),
         durationMs: Date.now() - startedAt,
       }, healthy ? "info" : "error");
 
@@ -125,7 +131,7 @@ async function probeWorkerRuntime(force = false): Promise<void> {
             ? "health-endpoint-http-error"
           : record.database !== true
             ? "database-unavailable"
-            : workerBuild !== expectedBuild
+            : !buildMatches
               ? "worker-build-mismatch"
               : !schemaReady
                 ? "database-schema-incomplete"

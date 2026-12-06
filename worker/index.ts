@@ -165,6 +165,52 @@ function corsPreflight(
   );
 }
 
+
+async function requireReadyD1Schema(
+  request: Request,
+  env: Env,
+): Promise<Response | null> {
+  try {
+    const schema = await inspectD1Schema(env.DB);
+    if (schema.ready) return null;
+    return withCors(json({
+      error: "Облачная база PlantCare не готова к операциям синхронизации. Данные не изменялись.",
+      code: "schema_migration_required",
+      diagnosticStage: "sync-schema-guard",
+      workerBuild: WORKER_BUILD,
+      missingTables: schema.missingTables,
+      missingColumns: schema.missingColumns,
+      missingTriggers: schema.missingTriggers,
+      unsafeTriggers: schema.unsafeTriggers,
+      migrationLedgerAvailable: schema.migrationLedgerAvailable,
+      appliedMigrations: schema.appliedMigrations,
+      pendingMigrations: schema.pendingMigrations,
+      likelyMigrations: schema.likelyMigrations,
+      migrationLedgerWarning: schema.migrationLedgerWarning,
+      migrationSafetyWarnings: schema.migrationSafetyWarnings,
+      duplicateMigrationVersions: schema.duplicateMigrationVersions,
+      migrationLedgerConflicts: schema.migrationLedgerConflicts,
+      migrationExecutionBlocked: schema.migrationExecutionBlocked,
+    }, {
+      status: 503,
+      headers: { "Cache-Control": "private, no-store, no-cache, max-age=0" },
+    }), request);
+  } catch (error) {
+    const errorName = error instanceof Error ? error.name : "UnknownError";
+    console.error("Worker sync schema guard failed:", { stage: "sync-schema-guard", errorName });
+    return withCors(json({
+      error: "Не удалось проверить структуру D1. Операция синхронизации остановлена без записи данных.",
+      code: "schema_inspection_failed",
+      diagnosticStage: "sync-schema-guard",
+      errorName,
+      workerBuild: WORKER_BUILD,
+    }, {
+      status: 503,
+      headers: { "Cache-Control": "private, no-store, no-cache, max-age=0" },
+    }), request);
+  }
+}
+
 export default {
   async fetch(
     request: Request,
@@ -209,6 +255,10 @@ export default {
       (url.pathname === "/health" || url.pathname === "/api/health")
     ) {
       let healthStage = "database-connectivity";
+      const schemaBlock = await requireReadyD1Schema(request, env);
+      if (schemaBlock) return schemaBlock;
+      const schemaBlock = await requireReadyD1Schema(request, env);
+      if (schemaBlock) return schemaBlock;
       try {
         await env.DB.prepare("SELECT 1").first();
         healthStage = "schema-inspection";
@@ -300,6 +350,9 @@ export default {
         "/api/photos/",
       )
     ) {
+      const schemaBlock = await requireReadyD1Schema(request, env);
+      if (schemaBlock) return schemaBlock;
+
       const photoId =
         decodeURIComponent(
           url.pathname.slice(

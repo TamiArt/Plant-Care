@@ -111,3 +111,13 @@ test("auth and Worker responses expose no-store cache policy and deployed build 
   assert.ok(apiHeaders.headers.some((header: { key: string; value: string }) => header.key === "Cache-Control" && header.value.includes("no-store")));
   assert.ok(apiHeaders.headers.some((header: { key: string; value: string }) => header.key === "Vercel-CDN-Cache-Control" && header.value === "no-store"));
 });
+
+
+test("Worker independently blocks plant and photo writes when the D1 schema is incomplete", () => {
+  const source = readFileSync("worker/index.ts", "utf8");
+  assert.match(source, /async function requireReadyD1Schema/);
+  assert.match(source, /code: "schema_migration_required"/);
+  assert.match(source, /diagnosticStage: "sync-schema-guard"/);
+  assert.match(source, /const schemaBlock = await requireReadyD1Schema\(request, env\)/g);
+  assert.match(source, /phone-sync-migration-guard-v5/);
+});
