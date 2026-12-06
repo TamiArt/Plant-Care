@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { createBackup, mergeBackupPlants, parseBackup, serializeBackup } from "../src/features/backup/backup.ts";
 import type { UserPlant } from "../src/features/garden/types.ts";
 import type { BackupGlobalNote } from "../src/features/backup/backup.ts";
@@ -156,7 +157,7 @@ test("rejects a v3 backup that omits a referenced photo", () => {
 });
 
 test("legacy backup import preserves existing local photo store", () => {
-  const source = require("node:fs").readFileSync("src/features/garden/repository/gardenRepository.ts", "utf8");
+  const source = readFileSync("src/features/garden/repository/gardenRepository.ts", "utf8");
   assert.match(source, /if \(photosIncluded\) await photoStore\.clear\(\)/);
   assert.match(source, /Legacy v1\/v2 JSON files never contained Blob data/);
 });
