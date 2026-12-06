@@ -182,6 +182,8 @@ export async function uploadPhotoToCloud(
   } catch (error) {
     logGardenSync("photo.upload.network-failed", {
       durationMs: Date.now() - startedAt,
+      photoId: photo.id,
+      plantId: photo.plantId,
       blobBytes: photo.blob.size,
       error: error instanceof Error ? error.message : "network error",
     }, "error");
@@ -193,6 +195,8 @@ export async function uploadPhotoToCloud(
     logGardenSync("photo.upload.rejected", {
       httpStatus: response.status,
       durationMs: Date.now() - startedAt,
+      photoId: photo.id,
+      plantId: photo.plantId,
       blobBytes: photo.blob.size,
       reason: message,
     }, "error");
@@ -202,6 +206,8 @@ export async function uploadPhotoToCloud(
   logGardenSync("photo.upload.completed", {
     httpStatus: response.status,
     durationMs: Date.now() - startedAt,
+    photoId: photo.id,
+    plantId: photo.plantId,
     blobBytes: photo.blob.size,
   });
 }
