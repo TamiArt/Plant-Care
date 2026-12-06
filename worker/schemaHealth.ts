@@ -80,8 +80,11 @@ export function findDuplicateMigrationVersions(names: readonly string[]): string
 export function shouldBlockMigrationExecution(
   pendingMigrations: readonly string[],
   migrationLedgerConflicts: readonly string[],
+  migrationLedgerAvailable = true,
 ): boolean {
-  return pendingMigrations.includes("0002_photo_blob.sql") || migrationLedgerConflicts.length > 0;
+  return !migrationLedgerAvailable ||
+    pendingMigrations.includes("0002_photo_blob.sql") ||
+    migrationLedgerConflicts.length > 0;
 }
 
 export function findMigrationLedgerConflicts(
@@ -222,6 +225,7 @@ export async function inspectD1Schema(db: D1Database): Promise<{
   const migrationExecutionBlocked = shouldBlockMigrationExecution(
     pendingMigrations,
     migrationLedgerConflicts,
+    migrationLedgerAvailable,
   );
 
   return {

@@ -134,3 +134,9 @@ test("blocks migration execution for pending destructive 0002 or a detected ledg
   assert.equal(shouldBlockMigrationExecution([], ["schema and ledger diverged"]), true);
   assert.equal(shouldBlockMigrationExecution(["0003_photo_gallery.sql"], []), false);
 });
+
+
+test("blocks migration execution when the migration ledger cannot be read", () => {
+  assert.equal(shouldBlockMigrationExecution([], [], false), true);
+  assert.equal(shouldBlockMigrationExecution([], [], true), false);
+});
