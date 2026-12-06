@@ -77,6 +77,7 @@ export interface DataSheetProps {
   settings: PlantCareSettings;
   authUser: AuthUser | null;
   authLoading: boolean;
+  authError?: string | null;
   accountMismatch: boolean;
   syncStatus:
     GardenSyncStatus;
@@ -107,6 +108,7 @@ export function DataSheet({
   settings,
   authUser,
   authLoading,
+  authError,
   accountMismatch,
 
   syncStatus,
@@ -542,6 +544,7 @@ export function DataSheet({
             authenticated={
               Boolean(authUser)
             }
+            authError={authError ?? null}
             status={syncStatus}
             error={syncError}
             lastSyncedAt={

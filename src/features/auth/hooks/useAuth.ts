@@ -97,7 +97,9 @@ export function useAuth() {
 
         if (active) {
           setError(
-            "Не удалось проверить аккаунт.",
+            reason instanceof Error
+              ? reason.message
+              : "Не удалось проверить аккаунт.",
           );
         }
       } finally {

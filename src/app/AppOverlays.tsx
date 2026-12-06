@@ -218,6 +218,7 @@ export function AppOverlays(props: AppOverlayProps) {
           settings={{ ...DEFAULT_SETTINGS, lastActiveTab: tab }}
           authUser={auth.user}
           authLoading={auth.isLoading}
+          authError={auth.error}
           accountMismatch={accountMismatch}
           syncStatus={garden.syncStatus}
           syncError={garden.syncError}
