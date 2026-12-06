@@ -2,6 +2,7 @@ import {
   normalizeSupplementalLight,
 } from "../garden/model/carePreferences";
 import { getPlantPhotoIds } from "../garden/model/photos";
+import { getLastWateredDate, getWateringStatus } from "../garden/model/watering";
 import type {
   PlantLocation,
   PlantPhoto,
@@ -47,6 +48,16 @@ export interface BackupPhoto {
   dataBase64: string;
 }
 
+export interface WateringBackupSnapshot {
+  plantId: string;
+  lastWateredDate: string | null;
+  intervalDays: number;
+  statusAtExport: string;
+  statusColor: "green" | "yellow" | "red" | "gray";
+  daysUntil: number;
+  calculatedAt: string;
+}
+
 export interface PlantCareBackup {
   app: "plantcare";
   version: typeof BACKUP_VERSION;
@@ -55,6 +66,7 @@ export interface PlantCareBackup {
   plants: UserPlant[];
   photos: BackupPhoto[];
   photosIncluded: boolean;
+  wateringSnapshots: WateringBackupSnapshot[];
   globalNotes?: BackupGlobalNote[];
 }
 
@@ -312,20 +324,45 @@ export async function createFullBackup(
   return createBackup(plants, settings, globalNotes, exportedPhotos);
 }
 
+export function createWateringSnapshots(
+  plants: UserPlant[],
+  exportedAt: string,
+): WateringBackupSnapshot[] {
+  const now = Date.parse(exportedAt);
+  if (!Number.isFinite(now)) throw new Error("Некорректная дата создания резервной копии.");
+
+  return plants
+    .filter(plant => plant.deletedAt === null)
+    .map(plant => {
+      const status = getWateringStatus(plant, now);
+      return {
+        plantId: plant.id,
+        lastWateredDate: getLastWateredDate(plant.wateringHistory),
+        intervalDays: plant.wateringInterval,
+        statusAtExport: status.label,
+        statusColor: status.color,
+        daysUntil: status.daysUntil,
+        calculatedAt: exportedAt,
+      };
+    });
+}
+
 export function createBackup(
   plants: UserPlant[],
   settings: PlantCareSettings = DEFAULT_SETTINGS,
   globalNotes: BackupGlobalNote[] = [],
   photos: BackupPhoto[] = [],
 ): PlantCareBackup {
+  const exportedAt = new Date().toISOString();
   return {
     app: "plantcare",
     version: BACKUP_VERSION,
-    exportedAt: new Date().toISOString(),
+    exportedAt,
     settings: normalizeSettings(settings),
     plants,
     photos,
     photosIncluded: true,
+    wateringSnapshots: createWateringSnapshots(plants, exportedAt),
     globalNotes: globalNotes.filter(note =>
       typeof note.id === "string" &&
       typeof note.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(note.date) &&
@@ -462,6 +499,18 @@ export function parseBackup(
     plants: plants as UserPlant[],
     photos,
     photosIncluded,
+    wateringSnapshots: Array.isArray(raw.wateringSnapshots)
+      ? raw.wateringSnapshots.filter((item): item is WateringBackupSnapshot =>
+          isRecord(item) &&
+          typeof item.plantId === "string" && plantIds.has(item.plantId) &&
+          (item.lastWateredDate === null || (typeof item.lastWateredDate === "string" && Number.isFinite(Date.parse(item.lastWateredDate)))) &&
+          typeof item.intervalDays === "number" && Number.isFinite(item.intervalDays) &&
+          typeof item.statusAtExport === "string" &&
+          (item.statusColor === "green" || item.statusColor === "yellow" || item.statusColor === "red" || item.statusColor === "gray") &&
+          typeof item.daysUntil === "number" && Number.isFinite(item.daysUntil) &&
+          typeof item.calculatedAt === "string" && Number.isFinite(Date.parse(item.calculatedAt)),
+        )
+      : [],
     ...(Array.isArray(raw.globalNotes)
       ? {
           globalNotes: raw.globalNotes.filter((item): item is BackupGlobalNote =>
