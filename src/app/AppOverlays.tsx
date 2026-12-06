@@ -253,8 +253,8 @@ export function AppOverlays(props: AppOverlayProps) {
             setDataSheetOpen(false);
             return { ok: true };
           }}
-          onImport={async (plants, importedSettings, mode, importedGlobalNotes, photos) => {
-            const result = await garden.importBackup(plants, photos, mode);
+          onImport={async (plants, importedSettings, mode, importedGlobalNotes, photos, photosIncluded) => {
+            const result = await garden.importBackup(plants, photos, mode, photosIncluded);
             if (!result.ok) throw new Error(result.error ?? "Не удалось восстановить резервную копию.");
             if (importedGlobalNotes) {
               await globalCareNotes.replaceNotes(importedGlobalNotes, mode);
