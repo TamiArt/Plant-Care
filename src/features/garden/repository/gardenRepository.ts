@@ -238,6 +238,9 @@ export async function importGardenBackup(
     const incomingPlantIds = new Set(plants.map(plant => plant.id));
 
     for (const photo of photos) {
+      if (!(photo.blob instanceof Blob) || photo.blob.size <= 0) {
+        throw new Error("Резервная копия содержит пустой или повреждённый Blob фотографии " + photo.id + ".");
+      }
       if (!incomingPlantIds.has(photo.plantId)) {
         throw new Error("Резервная копия содержит фотографию без соответствующего растения.");
       }
