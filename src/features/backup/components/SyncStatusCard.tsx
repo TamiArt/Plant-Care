@@ -13,6 +13,8 @@ import type {
 export interface SyncStatusCardProps {
   authenticated: boolean;
 
+  authError?: string | null;
+
   status: GardenSyncStatus;
 
   error: string | null;
@@ -51,6 +53,7 @@ function formatSyncTime(
 
 export function SyncStatusCard({
   authenticated,
+  authError = null,
   status,
   error,
   lastSyncedAt,
@@ -69,12 +72,18 @@ export function SyncStatusCard({
             Синхронизация
           </p>
 
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            Войдите в аккаунт,
-            чтобы синхронизировать
-            растения между
-            устройствами.
-          </p>
+          {authError ? (
+            <p role="alert" className="whitespace-pre-wrap break-words text-xs leading-relaxed text-red-700">
+              {authError}
+            </p>
+          ) : (
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Войдите в аккаунт,
+              чтобы синхронизировать
+              растения между
+              устройствами.
+            </p>
+          )}
         </div>
       </div>
     );

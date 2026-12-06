@@ -25,11 +25,21 @@ test("application signs out before clearing local garden state", () => {
     source.indexOf("onImport={"),
   );
 
+  const protection = logoutHandler.indexOf('garden.syncStatus !== "synced"');
   const signOut = logoutHandler.indexOf("await auth.logout()");
   const clearGarden = logoutHandler.indexOf("await garden.clearGarden()");
 
+  assert.ok(protection > -1 && protection < signOut);
+  assert.match(logoutHandler, /garden.syncStatus !== "synced"/);
+  assert.match(logoutHandler, /локального IndexedDB/);
   assert.ok(signOut > -1);
   assert.ok(clearGarden > signOut);
   assert.match(logoutHandler, /setTab\("home"\)/);
   assert.match(logoutHandler, /setDataSheetOpen\(false\)/);
+});
+
+
+test("JSON backup explicitly warns that photo Blobs are not included", () => {
+  const source = readFileSync("src/features/backup/components/DataSheet.tsx", "utf8");
+  assert.match(source, /Фотографии \(Blob\) в JSON не входят/);
 });

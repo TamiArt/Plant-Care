@@ -14,7 +14,7 @@ import {
 } from "../../services/compressPhotoForCloud";
 import { getPlantPhotoIds } from "../../model/photos";
 import {
-  findMissingPlantPhotoIds,
+  findMissingOrInvalidPlantPhotoIds,
 } from "../../model/photoSyncIntegrity";
 
 import {
@@ -59,6 +59,13 @@ export async function uploadLocalPhotos(
     if (!plant || photo.plantId !== plant.id) {
       logGardenSync("photo.upload-skipped", {
         reason: !plant ? "no-active-plant-reference" : "local-photo-plant-mismatch",
+      }, "warn");
+      continue;
+    }
+
+    if (!(photo.blob instanceof Blob) || photo.blob.size <= 0) {
+      logGardenSync("photo.upload-skipped.invalid-local-blob", {
+        reason: "empty-or-unreadable-local-blob",
       }, "warn");
       continue;
     }
@@ -138,16 +145,24 @@ export async function downloadMissingPhotos(
       const existing =
         await getPlantPhoto(photoId);
 
-      if (existing) {
-        if (existing.plantId !== plant.id) {
-          logGardenSync("photo.local-ownership-mismatch", {}, "error");
-          errors.push(
-            new Error(
-              `Фотография ${photoId} принадлежит другому растению.`,
-            ),
-          );
-        }
+      if (existing && existing.plantId !== plant.id) {
+        logGardenSync("photo.local-ownership-mismatch", {}, "error");
+        errors.push(
+          new Error(
+            `Фотография ${photoId} принадлежит другому растению.`,
+          ),
+        );
         continue;
+      }
+
+      if (existing && existing.blob instanceof Blob && existing.blob.size > 0) {
+        continue;
+      }
+
+      if (existing) {
+        logGardenSync("photo.local-blob-invalid-download-recovery", {
+          reason: "metadata-exists-but-blob-empty-or-unreadable",
+        }, "warn");
       }
 
       try {
@@ -205,18 +220,17 @@ export async function downloadMissingPhotos(
    */
   const localPhotos =
     await getAllPlantPhotos();
-  const missingPhotoIds =
-    findMissingPlantPhotoIds(
-      plants,
-      localPhotos.map(photo => photo.id),
-    );
+  const missingPhotoIds = findMissingOrInvalidPlantPhotoIds(
+    plants,
+    localPhotos,
+  );
 
   if (missingPhotoIds.length > 0) {
     logGardenSync("photo.local-integrity-check.failed", {
       missingLocalPhotoCount: missingPhotoIds.length,
     }, "error");
     throw new Error(
-      `Синхронизация завершена без ${missingPhotoIds.length} фотографий: ${missingPhotoIds.join(", ")}.`,
+      `Синхронизация не подтверждена: ${missingPhotoIds.length} фотографий отсутствуют, имеют пустой Blob или связаны не с тем растением. ID: ${missingPhotoIds.join(", ")}.`,
     );
   }
 }

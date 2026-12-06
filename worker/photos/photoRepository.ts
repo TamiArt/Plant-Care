@@ -392,11 +392,14 @@ export async function deletePhoto(
   await env.DB
     .prepare(
       `
-        DELETE FROM plant_photos
-
+        UPDATE plant_photos
+        SET
+          deleted_at = COALESCE(deleted_at, CURRENT_TIMESTAMP),
+          updated_at = CURRENT_TIMESTAMP
         WHERE
           id = ?1
           AND user_id = ?2
+          AND deleted_at IS NULL
       `,
     )
     .bind(

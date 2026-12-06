@@ -52,6 +52,7 @@ import {
 import {
   logGardenSync,
 } from "../../garden/sync/syncLogger";
+import { SystemDiagnosticsCard } from "./SystemDiagnosticsCard";
 
 import {
   createBackup,
@@ -76,6 +77,7 @@ export interface DataSheetProps {
   settings: PlantCareSettings;
   authUser: AuthUser | null;
   authLoading: boolean;
+  authError?: string | null;
   accountMismatch: boolean;
   syncStatus:
     GardenSyncStatus;
@@ -106,6 +108,7 @@ export function DataSheet({
   settings,
   authUser,
   authLoading,
+  authError,
   accountMismatch,
 
   syncStatus,
@@ -541,6 +544,7 @@ export function DataSheet({
             authenticated={
               Boolean(authUser)
             }
+            authError={authError ?? null}
             status={syncStatus}
             error={syncError}
             lastSyncedAt={
@@ -548,6 +552,8 @@ export function DataSheet({
             }
             onSync={onSync}
           />
+
+          <SystemDiagnosticsCard />
 
           {authUser && (
             <div className="mb-4 rounded-2xl border border-border bg-card p-4">
@@ -686,8 +692,7 @@ export function DataSheet({
             </p>
 
             <p className="mb-3 text-xs text-muted-foreground">
-              Скачать резервную копию
-              данных PlantCare.
+              Скачать растения, заметки и настройки PlantCare. Фотографии (Blob) в JSON не входят.
             </p>
 
             <button

@@ -42,6 +42,11 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       const record = isRecord(data) ? data : {};
       const workerBuild = typeof record.workerBuild === "string" ? record.workerBuild : null;
       const expectedBuild = "phone-sync-migration-guard-v4";
+      const supportedBuilds = [
+        expectedBuild,
+        "phone-sync-migration-guard-v5",
+      ];
+      const buildMatches = typeof workerBuild === "string" && supportedBuilds.includes(workerBuild);
       const schemaReady = record.schemaReady === true;
       const missingTables = Array.isArray(record.missingTables)
         ? record.missingTables.filter((item): item is string => typeof item === "string")
@@ -84,7 +89,7 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       const healthy = response.ok &&
         record.ok === true &&
         record.database === true &&
-        workerBuild === expectedBuild &&
+        buildMatches &&
         schemaReady;
 
       logGardenSync("worker.runtime-probe", {
@@ -114,7 +119,8 @@ async function probeWorkerRuntime(force = false): Promise<void> {
         diagnosticErrorName,
         workerBuild,
         expectedBuild,
-        buildMatches: workerBuild === expectedBuild,
+        buildMatches,
+        supportedBuilds: supportedBuilds.join(","),
         durationMs: Date.now() - startedAt,
       }, healthy ? "info" : "error");
 
@@ -125,7 +131,7 @@ async function probeWorkerRuntime(force = false): Promise<void> {
             ? "health-endpoint-http-error"
           : record.database !== true
             ? "database-unavailable"
-            : workerBuild !== expectedBuild
+            : !buildMatches
               ? "worker-build-mismatch"
               : !schemaReady
                 ? "database-schema-incomplete"
@@ -171,7 +177,7 @@ async function probeWorkerRuntime(force = false): Promise<void> {
             migrationLedgerAvailable
               ? `В истории D1 отмечены применёнными: ${appliedMigrations.join(", ") || "нет записей"}. Ожидают применения по журналу: ${pendingMigrations.join(", ") || "нет"}.`
               : migrationLedgerWarning ?? "История миграций D1 недоступна.",
-            ...duplicateMigrationVersions.map(item => `Предупреждение о нумерации миграций D1: ${item}. Нужно проверить порядок файлов в Wrangler, не переименовывая уже применённые миграции.`),
+            ...duplicateMigrationVersions.map(item => `Информационное предупреждение о повторяющемся префиксе миграций D1: ${item}. В закреплённом Wrangler 4.120.0 порядок определяется числовым префиксом, затем лексикографически по имени файла; для 0004 сначала выполняется 0004_care_preferences.sql, затем 0004_photo_deletion_tombstones.sql. Сам по себе повтор префикса не блокирует миграции. Не переименовывайте файлы, уже записанные в d1_migrations.`),
             ...migrationLedgerConflicts,
             ...migrationSafetyWarnings,
             migrationExecutionBlocked

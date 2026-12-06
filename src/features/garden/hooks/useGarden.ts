@@ -222,8 +222,27 @@ export function useGarden() {
          * 1. Старая migration:
          * localStorage → IndexedDB.
          */
-        await migrateLegacyStorage();
-        logGardenSync("garden.migration-legacy.completed");
+        let legacyMigrationWarning: string | null = null;
+        try {
+          const legacyReport = await migrateLegacyStorage();
+          logGardenSync("garden.migration-legacy.completed", { ...legacyReport },
+            legacyReport.skippedRecordCount > 0 ? "warn" : "info");
+          if (legacyReport.skippedRecordCount > 0 || legacyReport.legacySourcePreserved) {
+            legacyMigrationWarning = `Перенесено ${legacyReport.migratedPlantCount} из ${legacyReport.sourceRecordCount} старых растений; пропущено записей: ${legacyReport.skippedRecordCount}. Исходные данные localStorage сохранены. Не очищайте данные сайта до проверки этих записей.`;
+          }
+        } catch (legacyError) {
+          legacyMigrationWarning = `Не удалось безопасно перенести старые данные: ${errorMessage(legacyError)} Исходный localStorage не удалялся; существующие данные IndexedDB будут загружены отдельно.`;
+          let legacySourcePreserved = false;
+          try {
+            legacySourcePreserved = localStorage.getItem("plantcare_v1") !== null;
+          } catch {
+            // The storage error is already reported above; do not mask it.
+          }
+          logGardenSync("garden.migration-legacy.failed", {
+            error: errorMessage(legacyError),
+            legacySourcePreserved,
+          }, "error");
+        }
 
         /*
          * 2. Новая migration:
@@ -245,7 +264,7 @@ export function useGarden() {
           );
 
           setStorageError(
-            null,
+            legacyMigrationWarning,
           );
         }
       } catch (error) {
@@ -288,6 +307,9 @@ export function useGarden() {
 
           if (markAsLocalChange) {
             setLocalChangeVersion(version => version + 1);
+            // A local write makes the garden unsynced immediately, before the
+            // event-driven sync effect gets a chance to start.
+            setSyncStatus("idle");
           }
 
           setStorageError(

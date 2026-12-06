@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { GARDEN_STORAGE_KEY, loadGarden, migrateStoredPlant, saveGarden } from "../src/features/garden/repository/storage.ts";
 import type { UserPlant } from "../src/features/garden/types.ts";
 
@@ -53,4 +54,21 @@ test("reports a write failure instead of throwing", () => {
 test("keeps valid records when one stored record is damaged", () => {
   const storage = memoryStorage(JSON.stringify([plant, { nickname: "Без id" }]));
   assert.deepEqual(loadGarden(storage), { plants: [plant], error: "invalid-data" });
+});
+
+
+test("legacy migration preserves the original source when records are skipped", () => {
+  const source = readFileSync("src/features/garden/repository/migrateLegacyStorage.ts", "utf8");
+  assert.match(source, /skippedRecordCount/);
+  assert.match(source, /legacySourcePreserved: skippedRecordCount > 0/);
+  assert.match(source, /if \(!report\.legacySourcePreserved\) \{\s*localStorage\.removeItem/);
+  assert.match(source, /MIGRATION_REPORT_META_KEY/);
+});
+
+test("legacy migration failure does not prevent loading existing IndexedDB plants", () => {
+  const source = readFileSync("src/features/garden/hooks/useGarden.ts", "utf8");
+  const init = source.slice(source.indexOf("garden.local-storage-initialization.started"), source.indexOf("garden.local-storage-initialization.completed"));
+  assert.match(init, /garden\.migration-legacy\.failed/);
+  assert.ok(init.indexOf("await migrateSyncMetadata()") > init.indexOf("garden.migration-legacy.failed"));
+  assert.ok(init.indexOf("await getAllPlants()") > init.indexOf("await migrateSyncMetadata()"));
 });
