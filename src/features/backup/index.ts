@@ -3,9 +3,11 @@ export {
   BACKUP_VERSION,
   DEFAULT_SETTINGS,
   createBackup,
+  createFullBackup,
+  restoreBackupPhotos,
   downloadBackup,
   mergeBackupPlants,
   parseBackup,
   serializeBackup,
 } from "./backup";
-export type { BackupGlobalNote, BackupTab, PlantCareBackup, PlantCareSettings } from "./backup";
+export type { BackupGlobalNote, BackupPhoto, BackupTab, PlantCareBackup, PlantCareSettings } from "./backup";
