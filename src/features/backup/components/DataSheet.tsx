@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 
 import type {
+  PlantPhoto,
   UserPlant,
 } from "../../garden/types";
 
@@ -45,6 +46,7 @@ import {
 } from "../../garden/sync/photos/photoSyncDiagnostics";
 import {
   getAllPlantPhotos,
+  getAllPlantRecords,
 } from "../../garden/repository/gardenRepository";
 import {
   getPlantPhotoIds,
@@ -55,10 +57,11 @@ import {
 import { SystemDiagnosticsCard } from "./SystemDiagnosticsCard";
 
 import {
-  createBackup,
+  createFullBackup,
   downloadBackup,
   mergeBackupPlants,
   parseBackup,
+  restoreBackupPhotos,
   type PlantCareSettings,
   type BackupGlobalNote,
 } from "../backup";
@@ -96,8 +99,10 @@ export interface DataSheetProps {
     plants: UserPlant[],
     settings: PlantCareSettings | null,
     mode: "replace" | "merge",
-    globalNotes?: BackupGlobalNote[],
-  ) => void;
+    globalNotes: BackupGlobalNote[] | undefined,
+    photos: PlantPhoto[],
+    photosIncluded: boolean,
+  ) => Promise<void>;
 
   onClose: () => void;
 }
@@ -131,6 +136,9 @@ export function DataSheet({
 
   const [errorMsg, setErrorMsg] =
     useState("");
+  const [exportLoading, setExportLoading] = useState(false);
+  const [importedPhotoCount, setImportedPhotoCount] = useState(0);
+  const [photosIncluded, setPhotosIncluded] = useState(true);
 
   const [
     importedCount,
@@ -271,87 +279,98 @@ export function DataSheet({
     }
   };
 
-  const handleFile = (
-    e: ChangeEvent<HTMLInputElement>,
-  ) => {
-    const file =
-      e.target.files?.[0];
+  const handleExportBackup = async () => {
+    if (exportLoading) return;
+    setExportLoading(true);
+    setStatus("idle");
+    setErrorMsg("");
+    try {
+      const [localPhotos, allPlantRecords] = await Promise.all([
+        getAllPlantPhotos(),
+        getAllPlantRecords(),
+      ]);
+      const backup = await createFullBackup(allPlantRecords, settings, globalNotes, localPhotos);
+      downloadBackup(backup);
+      logGardenSync("backup.full-export.completed", {
+        plantCount: backup.plants.length,
+        photoCount: backup.photos.length,
+        photoBytes: backup.photos.reduce((total, photo) => total + photo.byteLength, 0),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Не удалось создать полную резервную копию.";
+      setStatus("error");
+      setErrorMsg(message);
+      logGardenSync("backup.full-export.failed", { error: message }, "error");
+    } finally {
+      setExportLoading(false);
+    }
+  };
 
-    if (!file) {
+  const handleFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 100 * 1024 * 1024) {
+      setStatus("error");
+      setErrorMsg("Файл резервной копии превышает безопасный лимит 100 МБ.");
+      e.target.value = "";
       return;
     }
 
-    const reader =
-      new FileReader();
-
+    const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const parsed =
-          JSON.parse(
-            reader.result as string,
+      void (async () => {
+        try {
+          const parsed = JSON.parse(reader.result as string);
+          const result = parseBackup(parsed);
+          if (!result.backup) {
+            setStatus("error");
+            setErrorMsg(result.error ?? "Файл повреждён или имеет неверный формат.");
+            return;
+          }
+
+          const backup = result.backup;
+          const restoredPhotos = restoreBackupPhotos(backup.photos);
+          const importedPlants = mergeMode === "merge"
+            ? mergeBackupPlants(plants, backup.plants)
+            : { plants: backup.plants, addedCount: backup.plants.length };
+
+          await onImport(
+            importedPlants.plants,
+            mergeMode === "replace" ? backup.settings : null,
+            mergeMode,
+            backup.globalNotes,
+            restoredPhotos,
+            backup.photosIncluded,
           );
 
-        const result =
-          parseBackup(parsed);
-
-        if (!result.backup) {
+          setImportedCount(importedPlants.addedCount);
+          setImportedPhotoCount(restoredPhotos.length);
+          setPhotosIncluded(backup.photosIncluded);
+          setStatus("success");
+          setErrorMsg(backup.photosIncluded
+            ? ""
+            : "Это резервная копия старого формата: фотографии в ней не сохранены. Растения восстановлены без Blob-файлов.");
+          logGardenSync("backup.import.completed", {
+            plantCount: importedPlants.addedCount,
+            photoCount: restoredPhotos.length,
+            photosIncluded: backup.photosIncluded,
+            mode: mergeMode,
+          });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Не удалось восстановить резервную копию.";
           setStatus("error");
-
-          setErrorMsg(
-            result.error ??
-              "Файл повреждён или имеет неверный формат.",
-          );
-
+          setErrorMsg(message);
+          logGardenSync("backup.import.failed", { error: message }, "error");
+        } finally {
           e.target.value = "";
-
-          return;
         }
-
-        const backup =
-          result.backup;
-
-        if (mergeMode === "merge") {
-          const merged =
-            mergeBackupPlants(
-              plants,
-              backup.plants,
-            );
-
-          onImport(
-            merged.plants,
-            null,
-            "merge",
-            backup.globalNotes,
-          );
-
-          setImportedCount(
-            merged.addedCount,
-          );
-        } else {
-          onImport(
-            backup.plants,
-            backup.settings,
-            "replace",
-            backup.globalNotes,
-          );
-
-          setImportedCount(
-            backup.plants.length,
-          );
-        }
-
-        setStatus("success");
-      } catch {
-        setStatus("error");
-
-        setErrorMsg(
-          "Не удалось прочитать файл. Убедитесь, что это JSON.",
-        );
-      }
-
+      })();
+    };
+    reader.onerror = () => {
+      setStatus("error");
+      setErrorMsg("Не удалось прочитать файл резервной копии.");
       e.target.value = "";
     };
-
     reader.readAsText(file);
   };
 
@@ -692,20 +711,13 @@ export function DataSheet({
             </p>
 
             <p className="mb-3 text-xs text-muted-foreground">
-              Скачать растения, заметки и настройки PlantCare. Фотографии (Blob) в JSON не входят.
+              Полная копия растений, заметок, настроек и фотографий (Blob) из IndexedDB этого устройства. Храните файл отдельно от телефона.
             </p>
 
             <button
               type="button"
-              onClick={() =>
-                downloadBackup(
-                  createBackup(
-                    plants,
-                    settings,
-                    globalNotes,
-                  ),
-                )
-              }
+              disabled={exportLoading}
+              onClick={() => void handleExportBackup()}
               className="
                 flex
                 w-full
@@ -722,8 +734,7 @@ export function DataSheet({
             >
               <Download size={16} />
 
-              Экспортировать (
-              {plants.length} растений)
+              {exportLoading ? "Подготавливаем фотографии…" : "Экспортировать (" + plants.length + " растений)"}
             </button>
           </div>
 
@@ -800,9 +811,7 @@ export function DataSheet({
                 />
 
                 <p className="text-xs text-amber-800">
-                  Текущие данные будут
-                  удалены и заменены
-                  данными из файла.
+                  Растения и заметки будут заменены данными из файла. Фотографии будут заменены только если файл содержит полный фотоархив.
                 </p>
               </div>
             )}
@@ -875,10 +884,15 @@ export function DataSheet({
 
                   <p className="text-xs text-emerald-800">
                     {mergeMode === "merge"
-                      ? `Добавлено ${importedCount} новых растений.`
-                      : `Загружено ${importedCount} растений. Старые данные заменены.`}
+                      ? "Добавлено " + importedCount + " новых растений; фотографий в файле: " + importedPhotoCount + "."
+                      : "Восстановлено " + importedCount + " растений; фотографий в файле: " + importedPhotoCount + ". Старые локальные данные заменены."}
+                    {!photosIncluded && " Внимание: в старом файле не было бинарных фотографий."}
                   </p>
                 </motion.div>
+              )}
+
+              {status === "success" && errorMsg && (
+                <p role="status" className="mt-2 text-xs leading-relaxed text-amber-800">{errorMsg}</p>
               )}
 
               {status === "error" && (

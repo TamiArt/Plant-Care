@@ -1,13 +1,16 @@
 import {
   normalizeSupplementalLight,
 } from "../garden/model/carePreferences";
+import { getPlantPhotoIds } from "../garden/model/photos";
+import { getLastWateredDate, getWateringStatus } from "../garden/model/watering";
 import type {
   PlantLocation,
+  PlantPhoto,
   UserPlant,
 } from "../garden/types";
 
 export const BACKUP_VERSION =
-  2 as const;
+  3 as const;
 
 export type BackupTab =
   | "home"
@@ -34,13 +37,36 @@ export interface BackupGlobalNote {
   updatedAt: string;
 }
 
+export interface BackupPhoto {
+  id: string;
+  plantId: string;
+  mimeType: string;
+  width: number;
+  height: number;
+  createdAt: string;
+  byteLength: number;
+  dataBase64: string;
+}
+
+export interface WateringBackupSnapshot {
+  plantId: string;
+  lastWateredDate: string | null;
+  intervalDays: number;
+  statusAtExport: string;
+  statusColor: "green" | "yellow" | "red" | "gray";
+  daysUntil: number;
+  calculatedAt: string;
+}
+
 export interface PlantCareBackup {
   app: "plantcare";
   version: typeof BACKUP_VERSION;
   exportedAt: string;
   settings: PlantCareSettings;
   plants: UserPlant[];
-  /** Optional for compatibility with older backups. */
+  photos: BackupPhoto[];
+  photosIncluded: boolean;
+  wateringSnapshots: WateringBackupSnapshot[];
   globalNotes?: BackupGlobalNote[];
 }
 
@@ -248,20 +274,95 @@ function normalizeSettings(
   };
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(value: string): Uint8Array {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
+export async function createFullBackup(
+  plants: UserPlant[],
+  settings: PlantCareSettings = DEFAULT_SETTINGS,
+  globalNotes: BackupGlobalNote[] = [],
+  photos: PlantPhoto[] = [],
+): Promise<PlantCareBackup> {
+  const activePlants = plants.filter(plant => plant.deletedAt === null);
+  const referencedByPlant = new Map(activePlants.map(plant => [plant.id, new Set(getPlantPhotoIds(plant))]));
+  const photoById = new Map(photos.map(photo => [photo.id, photo]));
+  const exportedPhotos: BackupPhoto[] = [];
+  for (const plant of activePlants) {
+    for (const photoId of referencedByPlant.get(plant.id) ?? []) {
+      const photo = photoById.get(photoId);
+      if (!photo || photo.plantId !== plant.id) {
+        throw new Error("Не найдена локальная фотография " + photoId + " растения " + plant.id + ". Полная резервная копия не создана.");
+      }
+      if (!(photo.blob instanceof Blob) || photo.blob.size <= 0) {
+        throw new Error("Фотография " + photo.id + " не содержит корректный Blob. Резервная копия не создана.");
+      }
+      exportedPhotos.push({
+      id: photo.id,
+      plantId: photo.plantId,
+      mimeType: photo.mimeType || photo.blob.type || "application/octet-stream",
+      width: photo.width,
+      height: photo.height,
+      createdAt: photo.createdAt,
+      byteLength: photo.blob.size,
+      dataBase64: bytesToBase64(new Uint8Array(await photo.blob.arrayBuffer())),
+      });
+    }
+  }
+  return createBackup(plants, settings, globalNotes, exportedPhotos);
+}
+
+export function createWateringSnapshots(
+  plants: UserPlant[],
+  exportedAt: string,
+): WateringBackupSnapshot[] {
+  const now = Date.parse(exportedAt);
+  if (!Number.isFinite(now)) throw new Error("Некорректная дата создания резервной копии.");
+
+  return plants
+    .filter(plant => plant.deletedAt === null)
+    .map(plant => {
+      const status = getWateringStatus(plant, now);
+      return {
+        plantId: plant.id,
+        lastWateredDate: getLastWateredDate(plant.wateringHistory),
+        intervalDays: plant.wateringInterval,
+        statusAtExport: status.label,
+        statusColor: status.color,
+        daysUntil: status.daysUntil,
+        calculatedAt: exportedAt,
+      };
+    });
+}
+
 export function createBackup(
   plants: UserPlant[],
-  settings: PlantCareSettings =
-    DEFAULT_SETTINGS,
+  settings: PlantCareSettings = DEFAULT_SETTINGS,
   globalNotes: BackupGlobalNote[] = [],
+  photos: BackupPhoto[] = [],
 ): PlantCareBackup {
+  const exportedAt = new Date().toISOString();
   return {
     app: "plantcare",
     version: BACKUP_VERSION,
-    exportedAt:
-      new Date().toISOString(),
-    settings:
-      normalizeSettings(settings),
+    exportedAt,
+    settings: normalizeSettings(settings),
     plants,
+    photos,
+    photosIncluded: true,
+    wateringSnapshots: createWateringSnapshots(plants, exportedAt),
     globalNotes: globalNotes.filter(note =>
       typeof note.id === "string" &&
       typeof note.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(note.date) &&
@@ -270,6 +371,24 @@ export function createBackup(
       typeof note.updatedAt === "string",
     ),
   };
+}
+
+export function restoreBackupPhotos(photos: BackupPhoto[]): PlantPhoto[] {
+  return photos.map(photo => {
+    const bytes = base64ToBytes(photo.dataBase64);
+    if (bytes.byteLength !== photo.byteLength || bytes.byteLength <= 0) {
+      throw new Error("Размер фотографии " + photo.id + " не совпадает с резервной копией.");
+    }
+    return {
+      id: photo.id,
+      plantId: photo.plantId,
+      mimeType: photo.mimeType,
+      width: photo.width,
+      height: photo.height,
+      createdAt: photo.createdAt,
+      blob: new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], { type: photo.mimeType }),
+    };
+  });
 }
 
 export function parseBackup(
@@ -290,6 +409,7 @@ export function parseBackup(
 
   if (
     version !== 1 &&
+    version !== 2 &&
     version !== BACKUP_VERSION
   ) {
     return {
@@ -300,7 +420,7 @@ export function parseBackup(
   }
 
   if (
-    version === BACKUP_VERSION &&
+    version >= 2 &&
     raw.app !== "plantcare"
   ) {
     return {
@@ -325,23 +445,72 @@ export function parseBackup(
     };
   }
 
+  const photosIncluded = version === BACKUP_VERSION && Array.isArray(raw.photos);
+  if (version === BACKUP_VERSION && !photosIncluded) {
+    return { backup: null, error: "Полная резервная копия v3 не содержит списка фотографий." };
+  }
+  const activePlants = (plants as UserPlant[]).filter(plant => plant.deletedAt === null);
+  const plantIds = new Set((plants as UserPlant[]).map(plant => plant.id));
+  const referencesByPlant = new Map(activePlants.map(plant => [plant.id, new Set(getPlantPhotoIds(plant))]));
+  const seenPhotoIds = new Set<string>();
+  const photos: BackupPhoto[] = [];
+  if (photosIncluded) {
+    for (const item of raw.photos as unknown[]) {
+      if (
+        !isRecord(item) ||
+        typeof item.id !== "string" || !item.id ||
+        typeof item.plantId !== "string" || !plantIds.has(item.plantId) ||
+        !referencesByPlant.get(item.plantId)?.has(item.id) ||
+        typeof item.mimeType !== "string" || !item.mimeType ||
+        typeof item.width !== "number" || !Number.isFinite(item.width) || item.width < 0 ||
+        typeof item.height !== "number" || !Number.isFinite(item.height) || item.height < 0 ||
+        typeof item.createdAt !== "string" || !Number.isFinite(Date.parse(item.createdAt)) ||
+        typeof item.byteLength !== "number" || !Number.isInteger(item.byteLength) || item.byteLength <= 0 ||
+        typeof item.dataBase64 !== "string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(item.dataBase64) ||
+        seenPhotoIds.has(item.id)
+      ) {
+        return { backup: null, error: "В резервной копии обнаружена повреждённая фотография или неверная связь с растением." };
+      }
+      const padding = item.dataBase64.endsWith("==") ? 2 : item.dataBase64.endsWith("=") ? 1 : 0;
+      const decodedLength = (item.dataBase64.length / 4) * 3 - padding;
+      if (decodedLength !== item.byteLength) {
+        return { backup: null, error: "Размер фотографии " + item.id + " не соответствует её данным." };
+      }
+      seenPhotoIds.add(item.id);
+      photos.push(item as unknown as BackupPhoto);
+    }
+  }
+
+  if (photosIncluded) {
+    for (const [plantId, photoIds] of referencesByPlant) {
+      for (const photoId of photoIds) {
+        if (!seenPhotoIds.has(photoId)) {
+          return { backup: null, error: "В полной резервной копии отсутствует Blob фотографии " + photoId + " растения " + plantId + "." };
+        }
+      }
+    }
+  }
+
   const backup: PlantCareBackup = {
     app: "plantcare",
     version: BACKUP_VERSION,
-    exportedAt:
-      typeof raw.exportedAt ===
-      "string"
-        ? raw.exportedAt
-        : new Date().toISOString(),
-    settings:
-      version === 1
-        ? {
-            ...DEFAULT_SETTINGS,
-          }
-        : normalizeSettings(
-            raw.settings,
-          ),
+    exportedAt: typeof raw.exportedAt === "string" ? raw.exportedAt : new Date().toISOString(),
+    settings: version === 1 ? { ...DEFAULT_SETTINGS } : normalizeSettings(raw.settings),
     plants: plants as UserPlant[],
+    photos,
+    photosIncluded,
+    wateringSnapshots: Array.isArray(raw.wateringSnapshots)
+      ? raw.wateringSnapshots.filter((item): item is WateringBackupSnapshot =>
+          isRecord(item) &&
+          typeof item.plantId === "string" && plantIds.has(item.plantId) &&
+          (item.lastWateredDate === null || (typeof item.lastWateredDate === "string" && Number.isFinite(Date.parse(item.lastWateredDate)))) &&
+          typeof item.intervalDays === "number" && Number.isFinite(item.intervalDays) &&
+          typeof item.statusAtExport === "string" &&
+          (item.statusColor === "green" || item.statusColor === "yellow" || item.statusColor === "red" || item.statusColor === "gray") &&
+          typeof item.daysUntil === "number" && Number.isFinite(item.daysUntil) &&
+          typeof item.calculatedAt === "string" && Number.isFinite(Date.parse(item.calculatedAt)),
+        )
+      : [],
     ...(Array.isArray(raw.globalNotes)
       ? {
           globalNotes: raw.globalNotes.filter((item): item is BackupGlobalNote =>

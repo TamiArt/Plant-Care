@@ -39,7 +39,10 @@ test("application signs out before clearing local garden state", () => {
 });
 
 
-test("JSON backup explicitly warns that photo Blobs are not included", () => {
+test("full backup export and import include IndexedDB photo Blobs", () => {
   const source = readFileSync("src/features/backup/components/DataSheet.tsx", "utf8");
-  assert.match(source, /Фотографии \(Blob\) в JSON не входят/);
+  assert.match(source, /createFullBackup/);
+  assert.match(source, /getAllPlantPhotos/);
+  assert.match(source, /restoreBackupPhotos/);
+  assert.match(source, /Полная копия растений/);
 });
