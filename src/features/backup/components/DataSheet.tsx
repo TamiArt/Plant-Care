@@ -292,6 +292,7 @@ export function DataSheet({
 
   const handleExportBackup = async () => {
     if (exportLoading) return;
+    const startedAt = performance.now();
     setExportLoading(true);
     setStatus("idle");
     setErrorMsg("");
@@ -300,12 +301,17 @@ export function DataSheet({
         getAllPlantPhotos(),
         getAllPlantRecords(),
       ]);
+      const storageReadMs = Math.round(performance.now() - startedAt);
       const backup = await createFullBackup(allPlantRecords, settings, globalNotes, localPhotos);
+      const encodingMs = Math.round(performance.now() - startedAt) - storageReadMs;
       downloadBackup(backup);
       logGardenSync("backup.full-export.completed", {
         plantCount: backup.plants.length,
         photoCount: backup.photos.length,
         photoBytes: backup.photos.reduce((total, photo) => total + photo.byteLength, 0),
+        storageReadMs,
+        encodingMs,
+        totalDurationMs: Math.round(performance.now() - startedAt),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Не удалось создать полную резервную копию.";
