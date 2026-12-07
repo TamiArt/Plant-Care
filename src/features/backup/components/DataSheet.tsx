@@ -246,6 +246,17 @@ export function DataSheet({
           counts[issue.status] = (counts[issue.status] ?? 0) + 1;
           return counts;
         }, {}),
+        schemaReady: photoDiagnostics.schemaReady ?? null,
+        cloudDiagnosticsAvailable: photoDiagnostics.cloudDiagnosticsAvailable ?? null,
+        missingTables: photoDiagnostics.missingTables ?? [],
+        missingColumns: photoDiagnostics.missingColumns ?? [],
+        missingTriggers: photoDiagnostics.missingTriggers ?? [],
+        unsafeTriggers: photoDiagnostics.unsafeTriggers ?? [],
+        migrationLedgerAvailable: photoDiagnostics.migrationLedgerAvailable ?? null,
+        appliedMigrations: photoDiagnostics.appliedMigrations ?? [],
+        pendingMigrations: photoDiagnostics.pendingMigrations ?? [],
+        migrationLedgerConflicts: photoDiagnostics.migrationLedgerConflicts ?? [],
+        migrationExecutionBlocked: photoDiagnostics.migrationExecutionBlocked ?? null,
       } : null,
       note: "Diagnostic report contains counts and schema metadata only; no plant names, email, credentials or photo Blob data.",
     };
