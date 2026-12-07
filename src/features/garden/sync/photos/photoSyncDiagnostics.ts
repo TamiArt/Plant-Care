@@ -31,6 +31,14 @@ export interface PhotoSyncDiagnostics {
   likelyMigrations?: string[];
   migrationLedgerConflicts?: string[];
   migrationExecutionBlocked?: boolean;
+  cloudPhotoRows?: {
+    totalRecords: number;
+    activeRecords: number;
+    tombstonedRecords: number;
+    referencedByAvailablePlantFields: number;
+    notReferencedByAvailablePlantFields: number;
+    referenceCoverageLimited: boolean;
+  };
 }
 
 export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
