@@ -297,30 +297,35 @@ export async function createFullBackup(
   photos: PlantPhoto[] = [],
 ): Promise<PlantCareBackup> {
   const activePlants = plants.filter(plant => plant.deletedAt === null);
-  const referencedByPlant = new Map(activePlants.map(plant => [plant.id, new Set(getPlantPhotoIds(plant))]));
   const photoById = new Map(photos.map(photo => [photo.id, photo]));
-  const exportedPhotos: BackupPhoto[] = [];
-  for (const plant of activePlants) {
-    for (const photoId of referencedByPlant.get(plant.id) ?? []) {
-      const photo = photoById.get(photoId);
-      if (!photo || photo.plantId !== plant.id) {
-        throw new Error("Не найдена локальная фотография " + photoId + " растения " + plant.id + ". Полная резервная копия не создана.");
-      }
-      if (!(photo.blob instanceof Blob) || photo.blob.size <= 0) {
-        throw new Error("Фотография " + photo.id + " не содержит корректный Blob. Резервная копия не создана.");
-      }
-      exportedPhotos.push({
-      id: photo.id,
-      plantId: photo.plantId,
-      mimeType: photo.mimeType || photo.blob.type || "application/octet-stream",
-      width: photo.width,
-      height: photo.height,
-      createdAt: photo.createdAt,
-      byteLength: photo.blob.size,
-      dataBase64: bytesToBase64(new Uint8Array(await photo.blob.arrayBuffer())),
-      });
+  const references = activePlants.flatMap(plant =>
+    [...new Set(getPlantPhotoIds(plant))].map(photoId => ({ plant, photoId })),
+  );
+
+  // Validate all references before starting expensive Blob reads.
+  const photoTasks = references.map(({ plant, photoId }) => {
+    const photo = photoById.get(photoId);
+    if (!photo || photo.plantId !== plant.id) {
+      throw new Error("Не найдена локальная фотография " + photoId + " растения " + plant.id + ". Полная резервная копия не создана.");
     }
-  }
+    if (!(photo.blob instanceof Blob) || photo.blob.size <= 0) {
+      throw new Error("Фотография " + photo.id + " не содержит корректный Blob. Резервная копия не создана.");
+    }
+    return photo;
+  });
+
+  // Read independent IndexedDB Blobs concurrently instead of serially.
+  const exportedPhotos = await Promise.all(photoTasks.map(async photo => ({
+    id: photo.id,
+    plantId: photo.plantId,
+    mimeType: photo.mimeType || photo.blob.type || "application/octet-stream",
+    width: photo.width,
+    height: photo.height,
+    createdAt: photo.createdAt,
+    byteLength: photo.blob.size,
+    dataBase64: bytesToBase64(new Uint8Array(await photo.blob.arrayBuffer())),
+  })));
+
   return createBackup(plants, settings, globalNotes, exportedPhotos);
 }
 
@@ -549,8 +554,10 @@ export function serializeBackup(
 export function downloadBackup(
   backup: PlantCareBackup,
 ): void {
+  // Compact JSON avoids the CPU and file-size overhead of pretty-printing
+  // large Base64 photo payloads on mobile browsers.
   const blob = new Blob(
-    [serializeBackup(backup)],
+    [JSON.stringify(backup)],
     {
       type:
         "application/json;charset=utf-8",
