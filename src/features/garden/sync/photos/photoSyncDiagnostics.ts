@@ -19,6 +19,18 @@ export interface PhotoSyncDiagnostics {
   checkedReferences: number;
   confirmedReferences: number;
   issues: PhotoSyncIssue[];
+  cloudDiagnosticsAvailable?: boolean;
+  schemaReady?: boolean;
+  missingTables?: string[];
+  missingColumns?: string[];
+  missingTriggers?: string[];
+  unsafeTriggers?: string[];
+  migrationLedgerAvailable?: boolean;
+  appliedMigrations?: string[];
+  pendingMigrations?: string[];
+  likelyMigrations?: string[];
+  migrationLedgerConflicts?: string[];
+  migrationExecutionBlocked?: boolean;
 }
 
 export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
