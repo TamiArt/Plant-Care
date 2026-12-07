@@ -22,10 +22,10 @@ test("frontend checks the exact deployed Worker build and D1 health before sync"
   const client = readFileSync("src/features/garden/sync/syncRepository.ts", "utf8");
   const worker = readFileSync("worker/index.ts", "utf8");
   assert.match(client, /\/health/);
-  assert.match(client, /phone-sync-migration-guard-v5/);
+  assert.match(client, /phone-sync-partial-diagnostics-v6/);
   assert.match(client, /worker\.runtime-version-mismatch/);
   assert.match(worker, /url\.pathname === "\/api\/health"/);
-  assert.match(worker, /phone-sync-migration-guard-v5/);
+  assert.match(worker, /phone-sync-partial-diagnostics-v6/);
   assert.match(worker, /database: true/);
   assert.match(worker, /pendingMigrations: schema.pendingMigrations/);
   assert.match(worker, /appliedMigrations: schema.appliedMigrations/);
@@ -106,7 +106,7 @@ test("auth and Worker responses expose no-store cache policy and deployed build 
   assert.match(worker, /X-PlantCare-Worker-Build/);
   assert.match(worker, /private, no-store, no-cache/);
   assert.match(worker, /auth_handler_failed/);
-  assert.match(worker, /phone-sync-migration-guard-v5/);
+  assert.match(worker, /phone-sync-partial-diagnostics-v6/);
   const apiHeaders = vercel.headers.find((entry: { source: string }) => entry.source === "/api/:path*");
   assert.ok(apiHeaders);
   assert.ok(apiHeaders.headers.some((header: { key: string; value: string }) => header.key === "Cache-Control" && header.value.includes("no-store")));
@@ -120,13 +120,13 @@ test("Worker independently blocks plant and photo writes when the D1 schema is i
   assert.match(source, /code: "schema_migration_required"/);
   assert.match(source, /diagnosticStage: "sync-schema-guard"/);
   assert.match(source, /const schemaBlock = await requireReadyD1Schema\(request, env\)/g);
-  assert.match(source, /phone-sync-migration-guard-v5/);
+  assert.match(source, /phone-sync-partial-diagnostics-v6/);
 });
 
 
 test("manual production Worker deployment verifies v5 while allowing a fail-closed incomplete D1 schema", () => {
   const workflow = readFileSync(".github/workflows/deploy-production-worker.yml", "utf8");
-  assert.match(workflow, /phone-sync-migration-guard-v5/);
+  assert.match(workflow, /phone-sync-partial-diagnostics-v6/);
   assert.match(workflow, /Server-side sync guard remains active/);
   assert.doesNotMatch(workflow, /result\.schemaReady !== true \|\| result\.workerBuild/);
 });
