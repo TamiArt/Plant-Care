@@ -41,11 +41,10 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       const data: unknown = await response.json().catch(() => null);
       const record = isRecord(data) ? data : {};
       const workerBuild = typeof record.workerBuild === "string" ? record.workerBuild : null;
-      const expectedBuild = "phone-sync-migration-guard-v4";
-      const supportedBuilds = [
-        expectedBuild,
-        "phone-sync-migration-guard-v5",
-      ];
+      // Sync is allowed only against the exact Worker build that includes
+      // partial-schema photo diagnostics and the matching fail-closed guards.
+      const expectedBuild = "phone-sync-partial-diagnostics-v6";
+      const supportedBuilds = [expectedBuild];
       const buildMatches = typeof workerBuild === "string" && supportedBuilds.includes(workerBuild);
       const schemaReady = record.schemaReady === true;
       const missingTables = Array.isArray(record.missingTables)
