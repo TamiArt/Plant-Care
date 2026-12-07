@@ -36,6 +36,14 @@ WHERE
     )
   ) = 10
   AND EXISTS (
+    SELECT 1 FROM pragma_table_info('plant_photos')
+    WHERE name = 'photo_blob' AND upper(type) = 'BLOB' AND "notnull" = 1
+  )
+  AND EXISTS (
+    SELECT 1 FROM pragma_table_info('plant_photos')
+    WHERE name = 'byte_size' AND upper(type) = 'INTEGER' AND "notnull" = 1
+  )
+  AND EXISTS (
     SELECT 1 FROM sqlite_schema
     WHERE type = 'index' AND name = 'idx_plant_photos_user_id'
   )
@@ -47,6 +55,8 @@ WHERE
     SELECT 1 FROM sqlite_schema
     WHERE type = 'trigger'
       AND name = 'cleanup_replaced_plant_photo'
+      AND lower(sql) LIKE '%after update of photo_id, deleted_at%'
       AND lower(sql) LIKE '%old.photo_id%'
+      AND lower(sql) LIKE '%new.photo_id%'
       AND lower(sql) LIKE '%delete from plant_photos%'
   );
