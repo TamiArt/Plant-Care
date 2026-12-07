@@ -132,8 +132,14 @@ export async function handleGetPhotoSyncDiagnostics(
   // Inspect schema metadata, then select only columns that actually exist.
   const schema = await inspectD1Schema(env.DB);
   const missing = new Set(schema.missingColumns);
-  const plantsAvailable = !schema.missingTables.includes("plants");
-  const photosAvailable = !schema.missingTables.includes("plant_photos");
+  const plantsAvailable = !schema.missingTables.includes("plants") &&
+    !missing.has("plants.id") &&
+    !missing.has("plants.user_id") &&
+    !missing.has("plants.photo_id");
+  const photosAvailable = !schema.missingTables.includes("plant_photos") &&
+    !missing.has("plant_photos.id") &&
+    !missing.has("plant_photos.user_id") &&
+    !missing.has("plant_photos.plant_id");
 
   if (!plantsAvailable) {
     return Response.json({
