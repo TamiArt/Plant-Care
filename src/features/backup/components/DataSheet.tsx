@@ -257,6 +257,7 @@ export function DataSheet({
         pendingMigrations: photoDiagnostics.pendingMigrations ?? [],
         migrationLedgerConflicts: photoDiagnostics.migrationLedgerConflicts ?? [],
         migrationExecutionBlocked: photoDiagnostics.migrationExecutionBlocked ?? null,
+        cloudPhotoRows: photoDiagnostics.cloudPhotoRows ?? null,
       } : null,
       note: "Diagnostic report contains counts and schema metadata only; no plant names, email, credentials or photo Blob data.",
     };
