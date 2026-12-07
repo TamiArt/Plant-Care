@@ -194,6 +194,22 @@ export async function handleGetPhotoSyncDiagnostics(
   }
 
   const diagnostics = analyzePhotoSyncState(plantsResult.results, photosResult.results);
+  const availablePlantPhotoReferences = new Set<string>();
+  for (const plant of plantsResult.results) {
+    if (plant.deleted_at !== null) continue;
+    const tombstones = new Set(parseStringArray(plant.deleted_photo_ids));
+    const ids = new Set(parseStringArray(plant.photo_ids));
+    if (plant.photo_id) ids.add(plant.photo_id);
+    for (const id of ids) if (!tombstones.has(id)) availablePlantPhotoReferences.add(id);
+  }
+  const cloudPhotoRows = {
+    totalRecords: photosResult.results.length,
+    activeRecords: photosResult.results.filter(photo => photo.deleted_at === null).length,
+    tombstonedRecords: photosResult.results.filter(photo => photo.deleted_at !== null).length,
+    referencedByAvailablePlantFields: photosResult.results.filter(photo => availablePlantPhotoReferences.has(photo.id)).length,
+    notReferencedByAvailablePlantFields: photosResult.results.filter(photo => !availablePlantPhotoReferences.has(photo.id)).length,
+    referenceCoverageLimited: missing.has("plants.photo_ids"),
+  };
   const requestedPairs = urlSearchParams(request.url);
   const plantsById = new Map(plantsResult.results.map(plant => [plant.id, plant]));
   const photosById = new Map(photosResult.results.map(photo => [photo.id, photo]));
@@ -234,6 +250,7 @@ export async function handleGetPhotoSyncDiagnostics(
     ok: true,
     checkedAt: new Date().toISOString(),
     ...diagnostics,
+    cloudPhotoRows,
     requestedIssues,
     requestedConfirmedReferences,
     cloudDiagnosticsAvailable: photosAvailable,
