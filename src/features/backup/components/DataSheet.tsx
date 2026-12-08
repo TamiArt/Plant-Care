@@ -655,6 +655,16 @@ export function DataSheet({
                   <p className="mt-1 text-xs font-medium text-foreground">
                     Проверено ссылок: {photoDiagnostics.checkedReferences}. Подтверждено: {photoDiagnostics.confirmedReferences}.
                   </p>
+                  {photoDiagnostics.cloudPhotoRows?.referenceCoverageLimited && (
+                    <p role="alert" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] leading-relaxed text-amber-900">
+                      Проверка облачных связей неполная: в D1 отсутствует поле plants.photo_ids. Сейчас сервер видит только старое поле photo_id, поэтому проверены не все фотографии галереи. Дополнительные фото нельзя считать ни подтверждёнными, ни потерянными. Повторите проверку после безопасного применения миграции 0003_photo_gallery.sql.
+                    </p>
+                  )}
+                  {photoDiagnostics.cloudPhotoRows && (
+                    <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
+                      Записей в D1: {photoDiagnostics.cloudPhotoRows.totalRecords}; активных: {photoDiagnostics.cloudPhotoRows.activeRecords}; с tombstone: {photoDiagnostics.cloudPhotoRows.tombstonedRecords}.
+                    </p>
+                  )}
                   {photoDiagnostics.issues.length === 0 ? (
                     <p className="mt-1 text-xs text-emerald-700">
                       Все активные ссылки на фотографии подтверждены сервером.
