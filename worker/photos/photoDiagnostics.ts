@@ -148,11 +148,11 @@ export function analyzeRequestedPhotoReferences(
     else if (!parseStringArray(plant.photo_ids).includes(pair.photoId) && plant.photo_id !== pair.photoId) {
       status = availability.photoIdsAvailable ? "missing_plant_reference" : "reference_check_limited";
     }
-    else if (!availability.deletedPhotoIdsAvailable) status = "deletion_state_unavailable";
     else if (!photo) status = "missing_photo_row";
     else if (photo.plant_id !== pair.plantId) status = "wrong_plant";
     else if (photo.deleted_at !== null) status = "deleted_photo_row";
     else if (photo.blob_size === null || photo.blob_size <= 0 || photo.blob_size !== photo.byte_size) status = "missing_photo_blob";
+    else if (!availability.deletedPhotoIdsAvailable) status = "deletion_state_unavailable";
     if (status) requestedIssues.push({ plantId: pair.plantId, photoId: pair.photoId, status });
     else requestedConfirmedReferences += 1;
   }
