@@ -35,6 +35,15 @@ WHERE
       'width', 'height', 'byte_size', 'created_at', 'updated_at'
     )
   ) = 10
+  -- 0002 creates an exact ten-column table. Reject hybrid schemas that still
+  -- contain the legacy storage_key/deleted_at columns from 0001.
+  AND (
+    SELECT COUNT(*) FROM pragma_table_info('plant_photos')
+  ) = 10
+  AND NOT EXISTS (
+    SELECT 1 FROM pragma_table_info('plant_photos')
+    WHERE name IN ('storage_key', 'deleted_at')
+  )
   AND EXISTS (
     SELECT 1 FROM pragma_table_info('plant_photos')
     WHERE name = 'photo_blob' AND upper(type) = 'BLOB' AND "notnull" = 1
