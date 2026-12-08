@@ -31,8 +31,8 @@ WHERE photo_ids IS NULL OR json_valid(photo_ids) = 0;
 
 -- Active gallery references without a matching active photo Blob owned by the same plant/user.
 SELECT COUNT(*) AS active_photo_references_without_valid_blob
-FROM plants p,
-     json_each(CASE WHEN json_valid(p.photo_ids) THEN p.photo_ids ELSE '[]' END) ref
+FROM plants p
+JOIN json_each(CASE WHEN json_valid(p.photo_ids) THEN p.photo_ids ELSE '[]' END) ref ON 1 = 1
 LEFT JOIN plant_photos ph
   ON ph.id = ref.value
  AND ph.plant_id = p.id
