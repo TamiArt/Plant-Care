@@ -677,6 +677,11 @@ export function DataSheet({
                       Проверка облачных связей неполная: в D1 отсутствует поле plants.photo_ids. Сейчас сервер видит только старое поле photo_id, поэтому проверены не все фотографии галереи. Дополнительные фото нельзя считать ни подтверждёнными, ни потерянными. Повторите проверку после безопасного применения миграции 0003_photo_gallery.sql.
                     </p>
                   )}
+                  {photoDiagnostics.cloudPhotoRows?.deletionStateLimited && (
+                    <p role="alert" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] leading-relaxed text-amber-900">
+                      Статус удаления фото нельзя проверить полностью: в D1 отсутствует plants.deleted_photo_ids. Такие ссылки не отмечаются как подтверждённые.
+                    </p>
+                  )}
                   {photoDiagnostics.requestedReferencesTruncated && (
                     <p role="alert" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] leading-relaxed text-amber-900">
                       Проверены только первые 50 локальных ссылок. Остальные ссылки не проверялись; повторите проверку после сокращения списка или используйте полный диагностический отчёт.
