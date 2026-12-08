@@ -9,7 +9,9 @@ export type PhotoSyncIssueStatus =
   | "missing_plant"
   | "deleted_plant"
   | "deleted_photo_reference"
-  | "missing_plant_reference";
+  | "missing_plant_reference"
+  | "reference_check_limited"
+  | "deletion_state_unavailable";
 
 export interface PhotoSyncIssue {
   plantId: string;
@@ -26,6 +28,7 @@ export interface PhotoSyncDiagnostics {
   confirmedReferences: number;
   issues: PhotoSyncIssue[];
   requestedCheckedReferences?: number;
+  requestedReferencesTruncated?: boolean;
   requestedConfirmedReferences?: number;
   requestedIssues?: PhotoMembershipIssue[];
   cloudDiagnosticsAvailable?: boolean;
@@ -203,12 +206,14 @@ export async function getPhotoSyncDiagnostics(
   }
 
   const diagnostics = result as PhotoSyncDiagnostics;
+  diagnostics.requestedReferencesTruncated = localReferences.length > references.length;
   logGardenSync("photo.full-diagnostics.request-completed", {
     httpStatus: response.status,
     checkedReferences: diagnostics.checkedReferences,
     confirmedReferences: diagnostics.confirmedReferences,
     issueCount: diagnostics.issues.length,
     requestedCheckedReferences: diagnostics.requestedCheckedReferences ?? 0,
+    requestedReferencesTruncated: diagnostics.requestedReferencesTruncated,
     requestedConfirmedReferences: diagnostics.requestedConfirmedReferences ?? 0,
     requestedIssueCount: diagnostics.requestedIssues?.length ?? 0,
     durationMs: Date.now() - startedAt,
