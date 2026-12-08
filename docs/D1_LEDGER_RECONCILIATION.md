@@ -14,6 +14,31 @@ A `missing_photo_row` issue means that an active plant reference has no matching
 
 After the schema is fully ready and the Worker health check reports `schemaReady: true`, the normal phone sync can restore referenced local binaries: `syncGarden` first persists and confirms plant/gallery metadata, then `syncPhotos` uploads local Blobs whose IDs still belong to active plants. This path does not intentionally delete local photos or reassign photo IDs. Do not attempt this while the schema guard is active.
 
+## Проверка присланного диагностического разбора
+
+Важные уточнения по фактическому коду репозитория:
+
+- `mark_removed_plant_photos` и `cleanup_replaced_plant_photo` — SQL-триггеры, а не хранимые процедуры или функции.
+- Фото не хранятся в R2: текущий Worker записывает бинарный Blob непосредственно в колонку `plant_photos.photo_blob` в D1. PUT выполняет один INSERT/UPSERT, который записывает бинарные данные и метаданные одной строкой.
+- Ссылка в `plants.photo_ids` намеренно сохраняется до PUT: endpoint проверяет, что ID уже входит в галерею растения, прежде чем принять Blob. Поэтому это двухэтапный процесс: сначала синхронизируются метаданные растения/галереи, затем загружается Blob. При сбое PUT ссылка может временно остаться без строки фото; локальный Blob не удаляется, а следующая обычная синхронизация повторяет загрузку.
+- Полной атомарной транзакции между обновлением растения и загрузкой Blob нет, но Blob и строка `plant_photos` записываются одним D1 INSERT/UPSERT. Компенсирующий rollback всего metadata sync здесь не предусмотрен и не должен имитироваться удалением локальных данных.
+- Схема уже проверяется не при старте процесса Worker, а на каждом health-запросе и перед каждым запросом синхронизации/фото. Это безопаснее для edge Worker: процесс не имеет постоянного старта, а guard блокирует операции записи при несовместимой схеме.
+- Отдельный `/sync/force` или `/plants/resync` в текущем Worker не обнаружен. Полный повторный обмен выполняется существующим клиентским `syncGarden` через штатную команду синхронизации; пока schema guard возвращает 503, его запуск не восстановит данные.
+- Отдельный `/debug/orphan-photos` не нужен: уже существует аутентифицированный read-only `GET /api/sync/photo-diagnostics`. Он проверяет активные ссылки и может принимать конкретные пары `plantId:photoId` через `ref` query-параметры.
+
+### Почему нельзя применять предложенный вручную ALTER TABLE
+
+Предложенный набор ALTER-команд не совпадает с авторитетными миграциями проекта. Например, `0004_care_preferences.sql` задаёт `misting_enabled INTEGER NOT NULL DEFAULT 1`, а `supplemental_light` имеет тип TEXT. Триггер создаётся миграцией 0005, а не SQL-процедурой. Использовать ручной SQL вместо миграций нельзя: это может привести к другой схеме и ложному состоянию migration ledger.
+
+### Как будет разобрана разница 33 vs 27
+
+Проверка теперь передаёт до 50 локальных пар `plantId:photoId` на существующий диагностический endpoint. Отчёт отдельно покажет:
+- сколько ссылок найдено в серверных полях растений;
+- сколько локальных ссылок с телефона сверено с D1;
+- для каждой локальной ссылки — `missing_plant`, `missing_plant_reference`, `missing_photo_row`, `deleted_photo_row`, `wrong_plant` и другие статусы.
+
+Так можно отличить отсутствующее растение от отсутствующей ссылки или отсутствующей строки фото, вместо попытки объяснить разницу счётчиков предположениями.
+
 ## What this branch changes
 
 - The authenticated photo diagnostics endpoint now reads only columns that exist, using legacy `photo_id` when `photo_ids` is absent and safe SQL fallbacks for absent tombstone columns. It can return cloud photo counts/issues and schema state with HTTP 200 while write/sync routes remain blocked.
