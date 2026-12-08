@@ -94,8 +94,13 @@ export function findMigrationLedgerConflicts(
 ): string[] {
   const applied = new Set(appliedMigrations.map(normalizeMigrationName));
   const migrationTwoRecorded = applied.has("0002_photo_blob.sql");
+  const expectedMigrationTwoColumns = [
+    "id", "user_id", "plant_id", "photo_blob", "mime_type",
+    "width", "height", "byte_size", "created_at", "updated_at",
+  ];
   const migrationTwoArtifactsPresent =
-    plantPhotoColumns.includes("photo_blob") &&
+    plantPhotoColumns.length === expectedMigrationTwoColumns.length &&
+    expectedMigrationTwoColumns.every(column => plantPhotoColumns.includes(column)) &&
     actualTriggers.includes("cleanup_replaced_plant_photo");
 
   if (!migrationTwoRecorded && migrationTwoArtifactsPresent) {
