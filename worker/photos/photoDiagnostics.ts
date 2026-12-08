@@ -27,7 +27,9 @@ export type PhotoReferenceStatus =
   | "missing_plant"
   | "deleted_plant"
   | "deleted_photo_reference"
-  | "missing_plant_reference";
+  | "missing_plant_reference"
+  | "reference_check_limited"
+  | "deletion_state_unavailable";
 
 export interface PhotoReferenceIssue {
   plantId: string;
@@ -108,6 +110,53 @@ export function analyzePhotoSyncState(
   }
 
   return { checkedReferences, confirmedReferences, issues };
+}
+
+
+export function analyzeRequestedPhotoReferences(
+  requestedPairs: Array<{ plantId: string; photoId: string }>,
+  plants: PlantPhotoReferences[],
+  photos: StoredPhotoMetadata[],
+  availability: { photoIdsAvailable: boolean; deletedPhotoIdsAvailable: boolean },
+): { requestedConfirmedReferences: number; requestedIssues: PhotoReferenceIssue[] } {
+  const plantsById = new Map(plants.map(plant => [plant.id, plant]));
+  const photosById = new Map(photos.map(photo => [photo.id, photo]));
+  const activePlantIdsByPhotoId = new Map<string, Set<string>>();
+  for (const plant of plants) {
+    if (plant.deleted_at !== null) continue;
+    const tombstones = new Set(parseStringArray(plant.deleted_photo_ids));
+    const ids = new Set(parseStringArray(plant.photo_ids));
+    if (plant.photo_id) ids.add(plant.photo_id);
+    for (const photoId of ids) {
+      if (tombstones.has(photoId)) continue;
+      const owners = activePlantIdsByPhotoId.get(photoId) ?? new Set<string>();
+      owners.add(plant.id);
+      activePlantIdsByPhotoId.set(photoId, owners);
+    }
+  }
+
+  const requestedIssues: PhotoReferenceIssue[] = [];
+  let requestedConfirmedReferences = 0;
+  for (const pair of requestedPairs) {
+    const plant = plantsById.get(pair.plantId);
+    const photo = photosById.get(pair.photoId);
+    let status: PhotoReferenceStatus | null = null;
+    if ((activePlantIdsByPhotoId.get(pair.photoId)?.size ?? 0) > 1) status = "duplicate_reference";
+    else if (!plant) status = "missing_plant";
+    else if (plant.deleted_at !== null) status = "deleted_plant";
+    else if (availability.deletedPhotoIdsAvailable && parseStringArray(plant.deleted_photo_ids).includes(pair.photoId)) status = "deleted_photo_reference";
+    else if (!parseStringArray(plant.photo_ids).includes(pair.photoId) && plant.photo_id !== pair.photoId) {
+      status = availability.photoIdsAvailable ? "missing_plant_reference" : "reference_check_limited";
+    }
+    else if (!availability.deletedPhotoIdsAvailable) status = "deletion_state_unavailable";
+    else if (!photo) status = "missing_photo_row";
+    else if (photo.plant_id !== pair.plantId) status = "wrong_plant";
+    else if (photo.deleted_at !== null) status = "deleted_photo_row";
+    else if (photo.blob_size === null || photo.blob_size <= 0 || photo.blob_size !== photo.byte_size) status = "missing_photo_blob";
+    if (status) requestedIssues.push({ plantId: pair.plantId, photoId: pair.photoId, status });
+    else requestedConfirmedReferences += 1;
+  }
+  return { requestedConfirmedReferences, requestedIssues };
 }
 
 function urlSearchParams(url: string): Array<{ plantId: string; photoId: string }> {
@@ -217,40 +266,15 @@ export async function handleGetPhotoSyncDiagnostics(
     referenceCoverageLimited: missing.has("plants.photo_ids"),
   };
   const requestedPairs = urlSearchParams(request.url);
-  const plantsById = new Map(plantsResult.results.map(plant => [plant.id, plant]));
-  const photosById = new Map(photosResult.results.map(photo => [photo.id, photo]));
-  const activePlantIdsByPhotoId = new Map<string, Set<string>>();
-  for (const plant of plantsResult.results) {
-    if (plant.deleted_at !== null) continue;
-    const tombstones = new Set(parseStringArray(plant.deleted_photo_ids));
-    const ids = new Set(parseStringArray(plant.photo_ids));
-    if (plant.photo_id) ids.add(plant.photo_id);
-    for (const photoId of ids) {
-      if (tombstones.has(photoId)) continue;
-      const owners = activePlantIdsByPhotoId.get(photoId) ?? new Set<string>();
-      owners.add(plant.id);
-      activePlantIdsByPhotoId.set(photoId, owners);
-    }
-  }
-
-  const requestedIssues: PhotoReferenceIssue[] = [];
-  let requestedConfirmedReferences = 0;
-  for (const pair of requestedPairs) {
-    const plant = plantsById.get(pair.plantId);
-    const photo = photosById.get(pair.photoId);
-    let status: PhotoReferenceStatus | null = null;
-    if ((activePlantIdsByPhotoId.get(pair.photoId)?.size ?? 0) > 1) status = "duplicate_reference";
-    else if (!plant) status = "missing_plant";
-    else if (plant.deleted_at !== null) status = "deleted_plant";
-    else if (parseStringArray(plant.deleted_photo_ids).includes(pair.photoId)) status = "deleted_photo_reference";
-    else if (!parseStringArray(plant.photo_ids).includes(pair.photoId) && plant.photo_id !== pair.photoId) status = "missing_plant_reference";
-    else if (!photo) status = "missing_photo_row";
-    else if (photo.plant_id !== pair.plantId) status = "wrong_plant";
-    else if (photo.deleted_at !== null) status = "deleted_photo_row";
-    else if (photo.blob_size === null || photo.blob_size <= 0 || photo.blob_size !== photo.byte_size) status = "missing_photo_blob";
-    if (status) requestedIssues.push({ plantId: pair.plantId, photoId: pair.photoId, status });
-    else requestedConfirmedReferences += 1;
-  }
+  const requestedDiagnostics = analyzeRequestedPhotoReferences(
+    requestedPairs,
+    plantsResult.results,
+    photosResult.results,
+    {
+      photoIdsAvailable: !missing.has("plants.photo_ids"),
+      deletedPhotoIdsAvailable: !missing.has("plants.deleted_photo_ids"),
+    },
+  );
 
   return Response.json({
     ok: true,
@@ -258,8 +282,8 @@ export async function handleGetPhotoSyncDiagnostics(
     ...diagnostics,
     cloudPhotoRows,
     requestedCheckedReferences: requestedPairs.length,
-    requestedIssues,
-    requestedConfirmedReferences,
+    requestedIssues: requestedDiagnostics.requestedIssues,
+    requestedConfirmedReferences: requestedDiagnostics.requestedConfirmedReferences,
     cloudDiagnosticsAvailable: photosAvailable,
     schemaReady: schema.ready,
     missingTables: schema.missingTables,
