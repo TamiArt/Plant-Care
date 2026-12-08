@@ -60,7 +60,7 @@ Older v3 files only include Blobs referenced by active plants; they may omit loc
 ### Phase A — freeze and preserve the old source
 
 1. Keep the existing schema guard in place. Do not run normal sync against the old database while it reports `schemaReady: false`.
-2. Save the full D1 SQL export above and the phone's v3 JSON backup as two separate files.
+2. Save the full D1 SQL export above and the phone's JSON backup as separate files. After backup v4 is deployed, create a fresh v4 file from the phone; do not overwrite or delete the existing file.
 3. Record the export timestamp, file sizes, and SHA-256 hashes. Keep at least two encrypted copies.
 4. Do not run `wrangler d1 migrations apply`, `0002_photo_blob.sql`, or any manual repair SQL against the old database.
 
@@ -131,7 +131,7 @@ WHERE photo_ids IS NULL OR photo_ids = '[]';
 
 This preserves old cloud primary-photo references; it cannot reconstruct a multi-photo gallery that never reached D1.
 
-Use a fresh v4 phone JSON backup as a second source (the old v3 file is not a complete Blob archive):
+Use a fresh v4 phone JSON backup as a second source (the old v3 file is not a complete Blob archive). Also complete the separate cloud-photo BLOB transfer described above:
 - compare plant IDs and timestamps against the imported cloud rows;
 - compare every photo ID, plant ID, byte length, and Blob;
 - add only missing/verified local photo records;
