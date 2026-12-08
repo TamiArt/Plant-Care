@@ -124,6 +124,14 @@ test("does not infer an out-of-ledger migration when its schema signature is inc
   ), []);
 });
 
+test("does not mistake a hybrid legacy/photo-blob table for a completed 0002 migration", () => {
+  assert.deepEqual(findMigrationLedgerConflicts(
+    ["0001_initial.sql"],
+    ["id", "user_id", "plant_id", "photo_blob", "mime_type", "width", "height", "byte_size", "created_at", "updated_at", "deleted_at"],
+    ["cleanup_replaced_plant_photo"],
+  ), []);
+});
+
 test("does not flag migration 0002 when the ledger records it as applied", () => {
   assert.deepEqual(findMigrationLedgerConflicts(
     ["0001_initial.sql", "0002_photo_blob.sql"],
