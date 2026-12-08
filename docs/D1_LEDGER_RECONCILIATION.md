@@ -6,6 +6,14 @@ The reported production state is not a duplicate-prefix problem. The `0004` `000
 
 Running `wrangler d1 migrations apply` before reconciling this mismatch is unsafe: Wrangler would treat 0002 as pending and execute its `DROP TABLE IF EXISTS plant_photos` statement.
 
+## Interpreting the current photo diagnostics
+
+When the response reports `cloudPhotoRows.referenceCoverageLimited: true`, D1 does not have `plants.photo_ids`. The diagnostics query deliberately falls back to the legacy `plants.photo_id` field. Therefore `checkedReferences` counts only references visible through that legacy field; it is not a complete count of gallery references. Additional gallery items cannot be classified until `0003_photo_gallery.sql` has been safely applied.
+
+A `missing_photo_row` issue means that an active plant reference has no matching row in D1. It does not mean that the local IndexedDB Blob is missing. Compare the photo ID with the local phone inventory before deciding whether the binary can be restored.
+
+After the schema is fully ready and the Worker health check reports `schemaReady: true`, the normal phone sync can restore referenced local binaries: `syncGarden` first persists and confirms plant/gallery metadata, then `syncPhotos` uploads local Blobs whose IDs still belong to active plants. This path does not intentionally delete local photos or reassign photo IDs. Do not attempt this while the schema guard is active.
+
 ## What this branch changes
 
 - The authenticated photo diagnostics endpoint now reads only columns that exist, using legacy `photo_id` when `photo_ids` is absent and safe SQL fallbacks for absent tombstone columns. It can return cloud photo counts/issues and schema state with HTTP 200 while write/sync routes remain blocked.
