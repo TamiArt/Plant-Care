@@ -264,6 +264,7 @@ export async function handleGetPhotoSyncDiagnostics(
     referencedByAvailablePlantFields: photosResult.results.filter(photo => availablePlantPhotoReferences.has(photo.id)).length,
     notReferencedByAvailablePlantFields: photosResult.results.filter(photo => !availablePlantPhotoReferences.has(photo.id)).length,
     referenceCoverageLimited: missing.has("plants.photo_ids"),
+    deletionStateLimited: missing.has("plants.deleted_photo_ids"),
   };
   const requestedPairs = urlSearchParams(request.url);
   const requestedDiagnostics = analyzeRequestedPhotoReferences(
