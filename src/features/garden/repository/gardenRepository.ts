@@ -255,6 +255,7 @@ export async function importGardenBackup(
     if (mode === "replace") {
       await plantStore.clear();
       // Only a v4 complete archive may replace the entire local photo store.
+      // Legacy v1/v2 JSON files never contained Blob data.
       // Older/incomplete archives must preserve every existing Blob.
       if (photosComplete) await photoStore.clear();
       for (const plant of plants) {
