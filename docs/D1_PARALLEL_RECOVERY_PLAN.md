@@ -35,7 +35,7 @@ Cloudflare documents that a running D1 export temporarily blocks database reques
 
 ### 2. PlantCare JSON backup — supplemental, not a D1 replacement
 
-The app's v3 JSON backup contains plant records, local photo Blobs, settings, global notes, and watering snapshots. It is valuable as a second source for phone-local changes and photos.
+The app's JSON backup contains plant records, local photo Blobs, settings, global notes, and watering snapshots. Backup v4 (added in this branch) exports every IndexedDB photo row, including unreferenced Blobs. It is valuable as a second source for phone-local changes and photos.
 
 It does **not** contain:
 - Better Auth users/password hashes/sessions;
@@ -43,7 +43,7 @@ It does **not** contain:
 - every cloud-only photo row or any unreferenced cloud photo;
 - a complete server database snapshot.
 
-The export code only includes local Blobs referenced by active plants. Therefore, never use the phone JSON as the only source when rebuilding D1. Preserve the file separately and do not choose “Заменить всё” as a way to restore the cloud database: that UI action replaces local IndexedDB data, not D1.
+Older v3 files only include Blobs referenced by active plants; they may omit local photo rows that are not currently referenced. The diagnostic snapshot reported 41 local Blobs but 33 active references, so an existing v3 file must not be assumed to contain all 41. Keep the phone IndexedDB untouched and, after this branch is deployed, create a fresh v4 export on the phone. Never use the phone JSON as the only source when rebuilding D1. Do not choose “Заменить всё” as a way to restore the cloud database: that UI action replaces local IndexedDB data, not D1. When importing a v3 backup, the updated restore logic preserves local photo rows not present in that older file.
 
 ## Current repository facts
 
@@ -131,7 +131,7 @@ WHERE photo_ids IS NULL OR photo_ids = '[]';
 
 This preserves old cloud primary-photo references; it cannot reconstruct a multi-photo gallery that never reached D1.
 
-Use the saved phone JSON backup as a second source:
+Use a fresh v4 phone JSON backup as a second source (the old v3 file is not a complete Blob archive):
 - compare plant IDs and timestamps against the imported cloud rows;
 - compare every photo ID, plant ID, byte length, and Blob;
 - add only missing/verified local photo records;
@@ -180,7 +180,7 @@ The Vercel frontend API URL does not need to change if the Worker URL stays the 
 
 ## Not performed by this branch
 
-This branch only adds the recovery plan and read-only validation SQL. It does not create a Cloudflare database, export/import production data, alter the Worker binding, deploy the Worker, run migrations, or modify IndexedDB/Blob data.
+This branch adds the recovery plan, read-only validation SQL, and backup v4 support. It does not create a Cloudflare database, export/import production data, alter the Worker binding, deploy the Worker, run migrations, or read/modify the current phone IndexedDB/Blob data. Backup v4 can only be generated after this branch is merged and the frontend is deployed.
 
 ## Official Cloudflare references
 
