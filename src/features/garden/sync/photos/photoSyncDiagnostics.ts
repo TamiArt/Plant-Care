@@ -5,7 +5,11 @@ export type PhotoSyncIssueStatus =
   | "deleted_photo_row"
   | "missing_photo_blob"
   | "wrong_plant"
-  | "duplicate_reference";
+  | "duplicate_reference"
+  | "missing_plant"
+  | "deleted_plant"
+  | "deleted_photo_reference"
+  | "missing_plant_reference";
 
 export interface PhotoSyncIssue {
   plantId: string;
@@ -13,9 +17,7 @@ export interface PhotoSyncIssue {
   status: PhotoSyncIssueStatus;
 }
 
-export interface PhotoMembershipIssue extends PhotoSyncIssue {
-  status: PhotoSyncIssueStatus | "missing_plant" | "deleted_plant" | "deleted_photo_reference" | "missing_plant_reference";
-}
+export interface PhotoMembershipIssue extends PhotoSyncIssue {}
 
 export interface PhotoSyncDiagnostics {
   ok: true;
