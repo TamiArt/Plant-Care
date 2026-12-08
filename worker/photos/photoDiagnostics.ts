@@ -257,6 +257,7 @@ export async function handleGetPhotoSyncDiagnostics(
     checkedAt: new Date().toISOString(),
     ...diagnostics,
     cloudPhotoRows,
+    requestedCheckedReferences: requestedPairs.length,
     requestedIssues,
     requestedConfirmedReferences,
     cloudDiagnosticsAvailable: photosAvailable,
