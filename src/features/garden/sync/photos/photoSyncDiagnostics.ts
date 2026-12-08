@@ -50,6 +50,7 @@ export interface PhotoSyncDiagnostics {
     referencedByAvailablePlantFields: number;
     notReferencedByAvailablePlantFields: number;
     referenceCoverageLimited: boolean;
+    deletionStateLimited: boolean;
   };
 }
 
