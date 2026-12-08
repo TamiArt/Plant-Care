@@ -10,7 +10,7 @@ import type {
 } from "../garden/types";
 
 export const BACKUP_VERSION =
-  3 as const;
+  4 as const;
 
 export type BackupTab =
   | "home"
@@ -66,6 +66,8 @@ export interface PlantCareBackup {
   plants: UserPlant[];
   photos: BackupPhoto[];
   photosIncluded: boolean;
+  /** True only when every local IndexedDB photo Blob was exported, including unreferenced records. */
+  photosComplete: boolean;
   wateringSnapshots: WateringBackupSnapshot[];
   globalNotes?: BackupGlobalNote[];
 }
@@ -302,20 +304,29 @@ export async function createFullBackup(
     [...new Set(getPlantPhotoIds(plant))].map(photoId => ({ plant, photoId })),
   );
 
-  // Validate all references before starting expensive Blob reads.
-  const photoTasks = references.map(({ plant, photoId }) => {
+  // Every active gallery reference must have a matching local Blob.
+  for (const { plant, photoId } of references) {
     const photo = photoById.get(photoId);
     if (!photo || photo.plantId !== plant.id) {
       throw new Error("Не найдена локальная фотография " + photoId + " растения " + plant.id + ". Полная резервная копия не создана.");
     }
-    if (!(photo.blob instanceof Blob) || photo.blob.size <= 0) {
-      throw new Error("Фотография " + photo.id + " не содержит корректный Blob. Резервная копия не создана.");
+  }
+
+  // Preserve every IndexedDB photo row, not only photos currently referenced
+  // by active plants. Unreferenced records may still be needed for recovery.
+  const seenPhotoIds = new Set<string>();
+  for (const photo of photos) {
+    if (!photo.id || !photo.plantId || seenPhotoIds.has(photo.id)) {
+      throw new Error("В локальном архиве обнаружен пустой или повторяющийся ID фотографии.");
     }
-    return photo;
-  });
+    if (!(photo.blob instanceof Blob) || photo.blob.size <= 0) {
+      throw new Error("Фотография " + photo.id + " не содержит корректный Blob. Полная резервная копия не создана.");
+    }
+    seenPhotoIds.add(photo.id);
+  }
 
   // Read independent IndexedDB Blobs concurrently instead of serially.
-  const exportedPhotos = await Promise.all(photoTasks.map(async photo => ({
+  const exportedPhotos = await Promise.all(photos.map(async photo => ({
     id: photo.id,
     plantId: photo.plantId,
     mimeType: photo.mimeType || photo.blob.type || "application/octet-stream",
@@ -367,6 +378,7 @@ export function createBackup(
     plants,
     photos,
     photosIncluded: true,
+    photosComplete: true,
     wateringSnapshots: createWateringSnapshots(plants, exportedAt),
     globalNotes: globalNotes.filter(note =>
       typeof note.id === "string" &&
@@ -415,6 +427,7 @@ export function parseBackup(
   if (
     version !== 1 &&
     version !== 2 &&
+    version !== 3 &&
     version !== BACKUP_VERSION
   ) {
     return {
@@ -450,8 +463,8 @@ export function parseBackup(
     };
   }
 
-  const photosIncluded = version === BACKUP_VERSION && Array.isArray(raw.photos);
-  if (version === BACKUP_VERSION && !photosIncluded) {
+  const photosIncluded = (version === 3 || version === BACKUP_VERSION) && Array.isArray(raw.photos);
+  if ((version === 3 || version === BACKUP_VERSION) && !photosIncluded) {
     return { backup: null, error: "Полная резервная копия v3 не содержит списка фотографий." };
   }
   const activePlants = (plants as UserPlant[]).filter(plant => plant.deletedAt === null);
@@ -464,8 +477,8 @@ export function parseBackup(
       if (
         !isRecord(item) ||
         typeof item.id !== "string" || !item.id ||
-        typeof item.plantId !== "string" || !plantIds.has(item.plantId) ||
-        !referencesByPlant.get(item.plantId)?.has(item.id) ||
+        typeof item.plantId !== "string" || !item.plantId ||
+        (version === 3 && (!plantIds.has(item.plantId) || !referencesByPlant.get(item.plantId)?.has(item.id))) ||
         typeof item.mimeType !== "string" || !item.mimeType ||
         typeof item.width !== "number" || !Number.isFinite(item.width) || item.width < 0 ||
         typeof item.height !== "number" || !Number.isFinite(item.height) || item.height < 0 ||
@@ -504,6 +517,7 @@ export function parseBackup(
     plants: plants as UserPlant[],
     photos,
     photosIncluded,
+    photosComplete: version === BACKUP_VERSION && raw.photosComplete === true,
     wateringSnapshots: Array.isArray(raw.wateringSnapshots)
       ? raw.wateringSnapshots.filter((item): item is WateringBackupSnapshot =>
           isRecord(item) &&
