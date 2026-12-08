@@ -5,7 +5,13 @@ export type PhotoSyncIssueStatus =
   | "deleted_photo_row"
   | "missing_photo_blob"
   | "wrong_plant"
-  | "duplicate_reference";
+  | "duplicate_reference"
+  | "missing_plant"
+  | "deleted_plant"
+  | "deleted_photo_reference"
+  | "missing_plant_reference"
+  | "reference_check_limited"
+  | "deletion_state_unavailable";
 
 export interface PhotoSyncIssue {
   plantId: string;
@@ -13,12 +19,18 @@ export interface PhotoSyncIssue {
   status: PhotoSyncIssueStatus;
 }
 
+export interface PhotoMembershipIssue extends PhotoSyncIssue {}
+
 export interface PhotoSyncDiagnostics {
   ok: true;
   checkedAt: string;
   checkedReferences: number;
   confirmedReferences: number;
   issues: PhotoSyncIssue[];
+  requestedCheckedReferences?: number;
+  requestedReferencesTruncated?: boolean;
+  requestedConfirmedReferences?: number;
+  requestedIssues?: PhotoMembershipIssue[];
   cloudDiagnosticsAvailable?: boolean;
   schemaReady?: boolean;
   missingTables?: string[];
@@ -38,15 +50,28 @@ export interface PhotoSyncDiagnostics {
     referencedByAvailablePlantFields: number;
     notReferencedByAvailablePlantFields: number;
     referenceCoverageLimited: boolean;
+    deletionStateLimited: boolean;
   };
 }
 
-export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
+export async function getPhotoSyncDiagnostics(
+  localReferences: Array<{ plantId: string; photoId: string }> = [],
+): Promise<PhotoSyncDiagnostics> {
   const startedAt = Date.now();
-  logGardenSync("photo.full-diagnostics.request-started");
+  const params = new URLSearchParams();
+  const references = localReferences.slice(0, 50);
+  for (const reference of references) {
+    params.append("ref", `${reference.plantId}:${reference.photoId}`);
+  }
+  logGardenSync("photo.full-diagnostics.request-started", {
+    localReferenceCount: localReferences.length,
+    requestedReferenceCount: references.length,
+    truncatedReferenceCount: Math.max(0, localReferences.length - references.length),
+  });
   let response: Response;
   try {
-    response = await fetch("/api/sync/photo-diagnostics", {
+    const query = params.toString();
+    response = await fetch(`/api/sync/photo-diagnostics${query ? `?${query}` : ""}`, {
       method: "GET",
       credentials: "include",
       cache: "no-store",
@@ -182,11 +207,16 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
   }
 
   const diagnostics = result as PhotoSyncDiagnostics;
+  diagnostics.requestedReferencesTruncated = localReferences.length > references.length;
   logGardenSync("photo.full-diagnostics.request-completed", {
     httpStatus: response.status,
     checkedReferences: diagnostics.checkedReferences,
     confirmedReferences: diagnostics.confirmedReferences,
     issueCount: diagnostics.issues.length,
+    requestedCheckedReferences: diagnostics.requestedCheckedReferences ?? 0,
+    requestedReferencesTruncated: diagnostics.requestedReferencesTruncated,
+    requestedConfirmedReferences: diagnostics.requestedConfirmedReferences ?? 0,
+    requestedIssueCount: diagnostics.requestedIssues?.length ?? 0,
     durationMs: Date.now() - startedAt,
   }, diagnostics.issues.length ? "warn" : "info");
   return diagnostics;

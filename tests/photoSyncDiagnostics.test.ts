@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { analyzePhotoSyncState } from "../worker/photos/photoDiagnostics.ts";
+import { analyzePhotoSyncState, analyzeRequestedPhotoReferences } from "../worker/photos/photoDiagnostics.ts";
 
 test("reports referenced photos with no metadata row without exposing blob data", () => {
   const result = analyzePhotoSyncState([
@@ -132,5 +132,30 @@ test("0002 ledger reconciliation is guarded and never reruns destructive DDL", (
   assert.match(sql, /cleanup_replaced_plant_photo/);
   assert.match(sql, /idx_plant_photos_user_id/);
   assert.match(sql, /idx_plant_photos_plant_id/);
+  assert.match(sql, /SELECT COUNT\(\*\) FROM pragma_table_info\('plant_photos'\)/);
+  assert.match(sql, /name IN \('storage_key', 'deleted_at'\)/);
   assert.doesNotMatch(sql, /^\s*(DROP TABLE|CREATE TABLE|DELETE FROM plant_photos)\b/im);
+});
+
+
+test("does not report a missing gallery reference when plants.photo_ids is unavailable", () => {
+  const result = analyzeRequestedPhotoReferences(
+    [{ plantId: "plant-1", photoId: "gallery-photo" }],
+    [{ id: "plant-1", photo_id: "legacy-photo", photo_ids: '["legacy-photo"]', deleted_photo_ids: "[]", deleted_at: null }],
+    [{ id: "gallery-photo", plant_id: "plant-1", deleted_at: null, byte_size: 10, blob_size: 10 }],
+    { photoIdsAvailable: false, deletedPhotoIdsAvailable: true },
+  );
+  assert.equal(result.requestedConfirmedReferences, 0);
+  assert.deepEqual(result.requestedIssues, [{ plantId: "plant-1", photoId: "gallery-photo", status: "reference_check_limited" }]);
+});
+
+test("does not confirm a photo when its deletion state cannot be checked", () => {
+  const result = analyzeRequestedPhotoReferences(
+    [{ plantId: "plant-1", photoId: "photo-1" }],
+    [{ id: "plant-1", photo_id: null, photo_ids: '["photo-1"]', deleted_photo_ids: "[]", deleted_at: null }],
+    [{ id: "photo-1", plant_id: "plant-1", deleted_at: null, byte_size: 10, blob_size: 10 }],
+    { photoIdsAvailable: true, deletedPhotoIdsAvailable: false },
+  );
+  assert.equal(result.requestedConfirmedReferences, 0);
+  assert.deepEqual(result.requestedIssues, [{ plantId: "plant-1", photoId: "photo-1", status: "deletion_state_unavailable" }]);
 });

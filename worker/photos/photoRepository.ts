@@ -252,6 +252,15 @@ export async function savePhoto(
      * Never revive a tombstoned photo implicitly. A stale local gallery
      * must reconcile its metadata before it can upload this ID again.
      */
+    console.warn("[PlantCare Worker] photo.insert.blocked", {
+      photoId: input.id,
+      plantId: input.plantId,
+      reason: existing.user_id !== input.userId
+        ? "photo_id_conflict"
+        : existing.plant_id !== input.plantId
+          ? "photo_owned_by_another_plant"
+          : "photo_tombstoned",
+    });
     return "conflict";
   }
 
@@ -266,6 +275,11 @@ export async function savePhoto(
     existing.updated_at >=
       input.updatedAt
   ) {
+    console.info("[PlantCare Worker] photo.insert.skipped", {
+      photoId: input.id,
+      plantId: input.plantId,
+      reason: "cloud-version-is-current",
+    });
     return "unchanged";
   }
 
@@ -273,7 +287,9 @@ export async function savePhoto(
     existing?.created_at ??
     input.updatedAt;
 
-  await env.DB
+  let writeResult: D1Result;
+  try {
+    writeResult = await env.DB
     .prepare(
       `
         INSERT INTO plant_photos (
@@ -365,6 +381,14 @@ export async function savePhoto(
       input.updatedAt,
     )
     .run();
+  } catch (error) {
+    console.error("[PlantCare Worker] photo.insert.failed", {
+      photoId: input.id,
+      plantId: input.plantId,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    throw error;
+  }
 
   /*
    * The preflight check above is not atomic with INSERT. Re-read the
@@ -378,9 +402,21 @@ export async function savePhoto(
     persisted.plant_id !== input.plantId ||
     persisted.deleted_at !== null
   ) {
+    console.warn("[PlantCare Worker] photo.insert.unconfirmed", {
+      photoId: input.id,
+      plantId: input.plantId,
+      writeChanges: writeResult.meta?.changes ?? null,
+      persisted: Boolean(persisted),
+    });
     return "conflict";
   }
 
+  console.info("[PlantCare Worker] photo.insert.confirmed", {
+    photoId: input.id,
+    plantId: input.plantId,
+    byteSize: input.data.byteLength,
+    writeChanges: writeResult.meta?.changes ?? null,
+  });
   return "saved";
 }
 

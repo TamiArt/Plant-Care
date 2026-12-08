@@ -173,10 +173,13 @@ export function DataSheet({
 
     try {
       const localPhotos = await getAllPlantPhotos();
-      const referencedPhotoIds = new Set(
-        plants.filter(plant => plant.deletedAt === null)
-          .flatMap(plant => getPlantPhotoIds(plant)),
-      );
+      const localReferences = plants
+        .filter(plant => plant.deletedAt === null)
+        .flatMap(plant => getPlantPhotoIds(plant).map(photoId => ({
+          plantId: plant.id,
+          photoId,
+        })));
+      const referencedPhotoIds = new Set(localReferences.map(reference => reference.photoId));
       const localPhotoIds = new Set(localPhotos.map(photo => photo.id));
       const localSummary: LocalPhotoStorageDiagnostics = {
         storedPhotoCount: localPhotos.length,
@@ -201,7 +204,13 @@ export function DataSheet({
     }
 
     try {
-      setPhotoDiagnostics(await getPhotoSyncDiagnostics());
+      const localReferences = plants
+        .filter(plant => plant.deletedAt === null)
+        .flatMap(plant => getPlantPhotoIds(plant).map(photoId => ({
+          plantId: plant.id,
+          photoId,
+        })));
+      setPhotoDiagnostics(await getPhotoSyncDiagnostics(localReferences));
       if (localError) setPhotoDiagnosticsError(`Локальная проверка IndexedDB не выполнена: ${localError}`);
     } catch (error) {
       setPhotoDiagnostics(null);
@@ -242,6 +251,9 @@ export function DataSheet({
         checkedReferences: photoDiagnostics.checkedReferences,
         confirmedReferences: photoDiagnostics.confirmedReferences,
         issueCount: photoDiagnostics.issues.length,
+        requestedCheckedReferences: photoDiagnostics.requestedCheckedReferences ?? 0,
+        requestedConfirmedReferences: photoDiagnostics.requestedConfirmedReferences ?? 0,
+        requestedIssues: photoDiagnostics.requestedIssues ?? [],
         issueCountsByStatus: photoDiagnostics.issues.reduce<Record<string, number>>((counts, issue) => {
           counts[issue.status] = (counts[issue.status] ?? 0) + 1;
           return counts;
@@ -653,36 +665,105 @@ export function DataSheet({
                 <div className="mt-3 rounded-xl bg-secondary p-3">
                   <p className="text-xs font-semibold text-foreground">2. Облачная галерея — D1</p>
                   <p className="mt-1 text-xs font-medium text-foreground">
-                    Проверено ссылок: {photoDiagnostics.checkedReferences}. Подтверждено: {photoDiagnostics.confirmedReferences}.
+                    В D1 найдено ссылок: {photoDiagnostics.checkedReferences}. Подтверждено: {photoDiagnostics.confirmedReferences}.
                   </p>
-                  {photoDiagnostics.issues.length === 0 ? (
-                    <p className="mt-1 text-xs text-emerald-700">
-                      Все активные ссылки на фотографии подтверждены сервером.
+                  {typeof photoDiagnostics.requestedCheckedReferences === "number" && (
+                    <p className="mt-1 text-xs font-medium text-foreground">
+                      Сверено с телефоном: {photoDiagnostics.requestedCheckedReferences}. Подтверждено: {photoDiagnostics.requestedConfirmedReferences ?? 0}.
                     </p>
-                  ) : (
-                    <>
-                      <p className="mt-1 text-xs font-medium text-red-700">
-                        Найдено проблем: {photoDiagnostics.issues.length}
+                  )}
+                  {photoDiagnostics.cloudPhotoRows?.referenceCoverageLimited && (
+                    <p role="alert" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] leading-relaxed text-amber-900">
+                      Проверка облачных связей неполная: в D1 отсутствует поле plants.photo_ids. Сейчас сервер видит только старое поле photo_id, поэтому проверены не все фотографии галереи. Дополнительные фото нельзя считать ни подтверждёнными, ни потерянными. Повторите проверку после безопасного применения миграции 0003_photo_gallery.sql.
+                    </p>
+                  )}
+                  {photoDiagnostics.cloudPhotoRows?.deletionStateLimited && (
+                    <p role="alert" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] leading-relaxed text-amber-900">
+                      Статус удаления фото нельзя проверить полностью: в D1 отсутствует plants.deleted_photo_ids. Такие ссылки не отмечаются как подтверждённые.
+                    </p>
+                  )}
+                  {photoDiagnostics.requestedReferencesTruncated && (
+                    <p role="alert" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] leading-relaxed text-amber-900">
+                      Проверены только первые 50 локальных ссылок. Остальные ссылки не проверялись; повторите проверку после сокращения списка или используйте полный диагностический отчёт.
+                    </p>
+                  )}
+                  {(photoDiagnostics.requestedIssues?.length ?? 0) > 0 && (
+                    <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2">
+                      <p className="text-xs font-semibold text-amber-900">
+                        Проблемы среди локальных ссылок: {photoDiagnostics.requestedIssues?.length}
                       </p>
-                      <ul className="mt-2 space-y-2">
-                        {photoDiagnostics.issues.map(issue => (
-                          <li key={issue.plantId + ":" + issue.photoId} className="break-all text-[11px] leading-relaxed text-muted-foreground">
-                            <span className="font-medium text-foreground">{issue.photoId}</span>
+                      <ul className="mt-2 space-y-1">
+                        {photoDiagnostics.requestedIssues?.map(issue => (
+                          <li key={issue.plantId + ":" + issue.photoId} className="break-all text-[11px] leading-relaxed text-amber-900">
+                            <span className="font-medium">{issue.photoId}</span>
                             {" · "}
-                            {issue.status === "missing_photo_row"
-                              ? "нет записи фотографии на сервере"
-                              : issue.status === "deleted_photo_row"
-                                ? "фотография помечена удалённой"
-                                : issue.status === "missing_photo_blob"
-                                  ? "в записи отсутствует бинарный файл или его размер не совпадает"
-                                : issue.status === "wrong_plant"
-                                  ? "запись связана с другим растением"
-                                  : "один ID указан у нескольких растений"}
+                            {issue.status === "reference_check_limited"
+                              ? "нельзя проверить: в D1 отсутствует поле photo_ids"
+                              : issue.status === "deletion_state_unavailable"
+                                ? "нельзя подтвердить статус удаления: отсутствует deleted_photo_ids"
+                                : issue.status === "missing_plant"
+                              ? "растение отсутствует в D1"
+                              : issue.status === "deleted_plant"
+                                ? "растение помечено удалённым в D1"
+                                : issue.status === "deleted_photo_reference"
+                                  ? "ID находится в списке удалённых фото"
+                                  : issue.status === "missing_plant_reference"
+                                    ? "в записи D1 нет такой ссылки на фото"
+                                    : issue.status === "missing_photo_row"
+                                      ? "нет записи фотографии в D1"
+                                      : issue.status === "deleted_photo_row"
+                                        ? "запись фото помечена удалённой"
+                                        : issue.status === "missing_photo_blob"
+                                          ? "Blob отсутствует или размер не совпадает"
+                                          : issue.status === "wrong_plant"
+                                            ? "запись принадлежит другому растению"
+                                            : "ID повторяется у нескольких растений"}
                             {" · растение "}
                             {issue.plantId}
                           </li>
                         ))}
                       </ul>
+                    </div>
+                  )}
+                  {photoDiagnostics.cloudPhotoRows && (
+                    <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
+                      Записей в D1: {photoDiagnostics.cloudPhotoRows.totalRecords}; активных: {photoDiagnostics.cloudPhotoRows.activeRecords}; с tombstone: {photoDiagnostics.cloudPhotoRows.tombstonedRecords}.
+                    </p>
+                  )}
+                  {photoDiagnostics.issues.length === 0 &&
+                  (photoDiagnostics.requestedIssues?.length ?? 0) === 0 &&
+                  !photoDiagnostics.cloudPhotoRows?.referenceCoverageLimited &&
+                  !photoDiagnostics.cloudPhotoRows?.deletionStateLimited &&
+                  !photoDiagnostics.requestedReferencesTruncated ? (
+                    <p className="mt-1 text-xs text-emerald-700">
+                      Все проверенные ссылки подтверждены сервером; покрытие диагностики полное.
+                    </p>
+                  ) : (
+                    <>
+                      <p className="mt-1 text-xs font-medium text-red-700">
+                        Полная проверка не подтверждена. Проблем серверных ссылок: {photoDiagnostics.issues.length}; проблем или ограничений локальных ссылок: {photoDiagnostics.requestedIssues?.length ?? 0}.
+                      </p>
+                      {photoDiagnostics.issues.length > 0 && (
+                        <ul className="mt-2 space-y-2">
+                          {photoDiagnostics.issues.map(issue => (
+                            <li key={issue.plantId + ":" + issue.photoId} className="break-all text-[11px] leading-relaxed text-muted-foreground">
+                              <span className="font-medium text-foreground">{issue.photoId}</span>
+                              {" · "}
+                              {issue.status === "missing_photo_row"
+                                ? "нет записи фотографии на сервере"
+                                : issue.status === "deleted_photo_row"
+                                  ? "фотография помечена удалённой"
+                                  : issue.status === "missing_photo_blob"
+                                    ? "в записи отсутствует бинарный файл или его размер не совпадает"
+                                    : issue.status === "wrong_plant"
+                                      ? "запись связана с другим растением"
+                                      : "один ID указан у нескольких растений"}
+                              {" · растение "}
+                              {issue.plantId}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </>
                   )}
                   <p className="mt-2 text-[10px] text-muted-foreground">
