@@ -27,7 +27,7 @@ const plant: UserPlant = {
   reminders: [{ id: "reminder-1", title: "Пересадить", date: "2026-08-10", done: false }],
 };
 
-test("round-trips garden data, global notes and portable settings in full backup v3", () => {
+test("round-trips garden data, global notes and portable settings in full backup v4", () => {
   const globalNotes: BackupGlobalNote[] = [{
     id: "global-note-1",
     date: "2026-10-15",
@@ -96,8 +96,9 @@ test("migrates a legacy v1 backup without losing plants or compatibility", () =>
   const result = parseBackup({ version: 1, exportedAt: "2025-01-01T00:00:00.000Z", plants: [plant] });
 
   assert.equal(result.migratedFrom, 1);
-  assert.equal(result.backup?.version, 3);
+  assert.equal(result.backup?.version, 4);
   assert.equal(result.backup?.photosIncluded, false);
+  assert.equal(result.backup?.photosComplete, false);
   assert.deepEqual(result.backup?.photos, []);
   assert.equal(result.backup?.plants[0].nickname, "Моя монстера");
   assert.equal(result.backup?.settings.lastActiveTab, "home");
@@ -201,6 +202,37 @@ test("rejects a v3 backup that omits a referenced photo", () => {
 
 test("legacy backup import preserves existing local photo store", () => {
   const source = readFileSync("src/features/garden/repository/gardenRepository.ts", "utf8");
-  assert.match(source, /if \(photosIncluded\) await photoStore\.clear\(\)/);
+  assert.match(source, /if \(photosComplete\) await photoStore\.clear\(\)/);
   assert.match(source, /Legacy v1\/v2 JSON files never contained Blob data/);
+});
+
+
+test("full backup v4 preserves unreferenced local photo Blobs", async () => {
+  const active = { ...plant, photoId: "photo-active", photoIds: ["photo-active"] };
+  const deleted = { ...plant, id: "deleted-plant", photoId: null, photoIds: [], deletedAt: "2026-08-01T00:00:00.000Z" };
+  const bytes = new Uint8Array([4, 5, 6]);
+  const photo = (id: string, plantId: string) => ({
+    id, plantId, blob: new Blob([bytes.buffer as ArrayBuffer], { type: "image/png" }),
+    mimeType: "image/png", width: 1, height: 1, createdAt: "2026-07-22T10:00:00.000Z",
+  });
+  const { createFullBackup } = await import("../src/features/backup/backup.ts");
+  const backup = await createFullBackup([active, deleted], undefined, [], [
+    photo("photo-active", "plant-1"),
+    photo("photo-unreferenced", "plant-1"),
+    photo("photo-deleted-plant", "deleted-plant"),
+  ]);
+  const parsed = parseBackup(JSON.parse(serializeBackup(backup)));
+  assert.equal(parsed.backup?.version, 4);
+  assert.equal(parsed.backup?.photosComplete, true);
+  assert.deepEqual(parsed.backup?.photos.map(item => item.id), [
+    "photo-active", "photo-unreferenced", "photo-deleted-plant",
+  ]);
+});
+
+test("v3 photo backup is not treated as a complete IndexedDB photo archive", () => {
+  const legacy = createBackup([plant], undefined, [], []);
+  const v3 = { ...legacy, version: 3, photosComplete: undefined };
+  const parsed = parseBackup(v3);
+  assert.equal(parsed.backup?.photosIncluded, true);
+  assert.equal(parsed.backup?.photosComplete, false);
 });
