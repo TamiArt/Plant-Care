@@ -13,12 +13,19 @@ export interface PhotoSyncIssue {
   status: PhotoSyncIssueStatus;
 }
 
+export interface PhotoMembershipIssue extends PhotoSyncIssue {
+  status: PhotoSyncIssueStatus | "missing_plant" | "deleted_plant" | "deleted_photo_reference" | "missing_plant_reference";
+}
+
 export interface PhotoSyncDiagnostics {
   ok: true;
   checkedAt: string;
   checkedReferences: number;
   confirmedReferences: number;
   issues: PhotoSyncIssue[];
+  requestedCheckedReferences?: number;
+  requestedConfirmedReferences?: number;
+  requestedIssues?: PhotoMembershipIssue[];
   cloudDiagnosticsAvailable?: boolean;
   schemaReady?: boolean;
   missingTables?: string[];
@@ -41,12 +48,24 @@ export interface PhotoSyncDiagnostics {
   };
 }
 
-export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
+export async function getPhotoSyncDiagnostics(
+  localReferences: Array<{ plantId: string; photoId: string }> = [],
+): Promise<PhotoSyncDiagnostics> {
   const startedAt = Date.now();
-  logGardenSync("photo.full-diagnostics.request-started");
+  const params = new URLSearchParams();
+  const references = localReferences.slice(0, 50);
+  for (const reference of references) {
+    params.append("ref", `${reference.plantId}:${reference.photoId}`);
+  }
+  logGardenSync("photo.full-diagnostics.request-started", {
+    localReferenceCount: localReferences.length,
+    requestedReferenceCount: references.length,
+    truncatedReferenceCount: Math.max(0, localReferences.length - references.length),
+  });
   let response: Response;
   try {
-    response = await fetch("/api/sync/photo-diagnostics", {
+    const query = params.toString();
+    response = await fetch(`/api/sync/photo-diagnostics${query ? `?${query}` : ""}`, {
       method: "GET",
       credentials: "include",
       cache: "no-store",
@@ -187,6 +206,9 @@ export async function getPhotoSyncDiagnostics(): Promise<PhotoSyncDiagnostics> {
     checkedReferences: diagnostics.checkedReferences,
     confirmedReferences: diagnostics.confirmedReferences,
     issueCount: diagnostics.issues.length,
+    requestedCheckedReferences: diagnostics.requestedCheckedReferences ?? 0,
+    requestedConfirmedReferences: diagnostics.requestedConfirmedReferences ?? 0,
+    requestedIssueCount: diagnostics.requestedIssues?.length ?? 0,
     durationMs: Date.now() - startedAt,
   }, diagnostics.issues.length ? "warn" : "info");
   return diagnostics;
