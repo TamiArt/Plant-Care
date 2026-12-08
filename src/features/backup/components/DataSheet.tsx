@@ -730,34 +730,40 @@ export function DataSheet({
                       Записей в D1: {photoDiagnostics.cloudPhotoRows.totalRecords}; активных: {photoDiagnostics.cloudPhotoRows.activeRecords}; с tombstone: {photoDiagnostics.cloudPhotoRows.tombstonedRecords}.
                     </p>
                   )}
-                  {photoDiagnostics.issues.length === 0 ? (
+                  {photoDiagnostics.issues.length === 0 &&
+                  (photoDiagnostics.requestedIssues?.length ?? 0) === 0 &&
+                  !photoDiagnostics.cloudPhotoRows?.referenceCoverageLimited &&
+                  !photoDiagnostics.cloudPhotoRows?.deletionStateLimited &&
+                  !photoDiagnostics.requestedReferencesTruncated ? (
                     <p className="mt-1 text-xs text-emerald-700">
-                      Все активные ссылки на фотографии подтверждены сервером.
+                      Все проверенные ссылки подтверждены сервером; покрытие диагностики полное.
                     </p>
                   ) : (
                     <>
                       <p className="mt-1 text-xs font-medium text-red-700">
-                        Найдено проблем: {photoDiagnostics.issues.length}
+                        Полная проверка не подтверждена. Проблем серверных ссылок: {photoDiagnostics.issues.length}; проблем или ограничений локальных ссылок: {photoDiagnostics.requestedIssues?.length ?? 0}.
                       </p>
-                      <ul className="mt-2 space-y-2">
-                        {photoDiagnostics.issues.map(issue => (
-                          <li key={issue.plantId + ":" + issue.photoId} className="break-all text-[11px] leading-relaxed text-muted-foreground">
-                            <span className="font-medium text-foreground">{issue.photoId}</span>
-                            {" · "}
-                            {issue.status === "missing_photo_row"
-                              ? "нет записи фотографии на сервере"
-                              : issue.status === "deleted_photo_row"
-                                ? "фотография помечена удалённой"
-                                : issue.status === "missing_photo_blob"
-                                  ? "в записи отсутствует бинарный файл или его размер не совпадает"
-                                : issue.status === "wrong_plant"
-                                  ? "запись связана с другим растением"
-                                  : "один ID указан у нескольких растений"}
-                            {" · растение "}
-                            {issue.plantId}
-                          </li>
-                        ))}
-                      </ul>
+                      {photoDiagnostics.issues.length > 0 && (
+                        <ul className="mt-2 space-y-2">
+                          {photoDiagnostics.issues.map(issue => (
+                            <li key={issue.plantId + ":" + issue.photoId} className="break-all text-[11px] leading-relaxed text-muted-foreground">
+                              <span className="font-medium text-foreground">{issue.photoId}</span>
+                              {" · "}
+                              {issue.status === "missing_photo_row"
+                                ? "нет записи фотографии на сервере"
+                                : issue.status === "deleted_photo_row"
+                                  ? "фотография помечена удалённой"
+                                  : issue.status === "missing_photo_blob"
+                                    ? "в записи отсутствует бинарный файл или его размер не совпадает"
+                                    : issue.status === "wrong_plant"
+                                      ? "запись связана с другим растением"
+                                      : "один ID указан у нескольких растений"}
+                              {" · растение "}
+                              {issue.plantId}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </>
                   )}
                   <p className="mt-2 text-[10px] text-muted-foreground">
