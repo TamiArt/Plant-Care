@@ -55,9 +55,13 @@ test("requires the tombstone trigger and rejects legacy hard-delete triggers", (
 });
 
 
-test("detects missing Better Auth tables without reading account records", () => {
-  assert.deepEqual(findMissingD1Tables(["user", "session"]), ["account", "verification"]);
-  assert.deepEqual(findMissingD1Tables(["user", "session", "account", "verification"]), []);
+test("detects missing application and Better Auth tables without reading user rows", () => {
+  assert.deepEqual(findMissingD1Tables(["user", "session"]), [
+    "app_users", "plants", "plant_photos", "account", "verification",
+  ]);
+  assert.deepEqual(findMissingD1Tables([
+    "app_users", "plants", "plant_photos", "user", "session", "account", "verification",
+  ]), []);
 });
 
 

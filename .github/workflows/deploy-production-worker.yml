@@ -125,12 +125,12 @@ jobs:
                 console.error("Health endpoint returned invalid JSON");
                 process.exit(1);
               }
-              if (result.ok !== true || result.database !== true || result.workerBuild !== "phone-sync-migration-guard-v5") {
+              if (result.ok !== true || result.database !== true || result.workerBuild !== "phone-sync-partial-diagnostics-v6") {
                 console.error("Production Worker deployment verification failed:", JSON.stringify({
                   ok: result.ok,
                   database: result.database,
                   workerBuild: result.workerBuild,
-                  expectedWorkerBuild: "phone-sync-migration-guard-v5"
+                  expectedWorkerBuild: "phone-sync-partial-diagnostics-v6"
                 }));
                 process.exit(1);
               }

@@ -11,7 +11,7 @@ function workerHealthResponse(): Response {
     database: true,
     schemaReady: true,
     missingColumns: [],
-    workerBuild: "phone-sync-migration-guard-v4",
+    workerBuild: "phone-sync-partial-diagnostics-v6",
   });
 }
 

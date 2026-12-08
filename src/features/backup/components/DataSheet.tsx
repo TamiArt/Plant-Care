@@ -246,6 +246,18 @@ export function DataSheet({
           counts[issue.status] = (counts[issue.status] ?? 0) + 1;
           return counts;
         }, {}),
+        schemaReady: photoDiagnostics.schemaReady ?? null,
+        cloudDiagnosticsAvailable: photoDiagnostics.cloudDiagnosticsAvailable ?? null,
+        missingTables: photoDiagnostics.missingTables ?? [],
+        missingColumns: photoDiagnostics.missingColumns ?? [],
+        missingTriggers: photoDiagnostics.missingTriggers ?? [],
+        unsafeTriggers: photoDiagnostics.unsafeTriggers ?? [],
+        migrationLedgerAvailable: photoDiagnostics.migrationLedgerAvailable ?? null,
+        appliedMigrations: photoDiagnostics.appliedMigrations ?? [],
+        pendingMigrations: photoDiagnostics.pendingMigrations ?? [],
+        migrationLedgerConflicts: photoDiagnostics.migrationLedgerConflicts ?? [],
+        migrationExecutionBlocked: photoDiagnostics.migrationExecutionBlocked ?? null,
+        cloudPhotoRows: photoDiagnostics.cloudPhotoRows ?? null,
       } : null,
       note: "Diagnostic report contains counts and schema metadata only; no plant names, email, credentials or photo Blob data.",
     };
@@ -281,6 +293,7 @@ export function DataSheet({
 
   const handleExportBackup = async () => {
     if (exportLoading) return;
+    const startedAt = performance.now();
     setExportLoading(true);
     setStatus("idle");
     setErrorMsg("");
@@ -289,12 +302,17 @@ export function DataSheet({
         getAllPlantPhotos(),
         getAllPlantRecords(),
       ]);
+      const storageReadMs = Math.round(performance.now() - startedAt);
       const backup = await createFullBackup(allPlantRecords, settings, globalNotes, localPhotos);
+      const encodingMs = Math.round(performance.now() - startedAt) - storageReadMs;
       downloadBackup(backup);
       logGardenSync("backup.full-export.completed", {
         plantCount: backup.plants.length,
         photoCount: backup.photos.length,
         photoBytes: backup.photos.reduce((total, photo) => total + photo.byteLength, 0),
+        storageReadMs,
+        encodingMs,
+        totalDurationMs: Math.round(performance.now() - startedAt),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Не удалось создать полную резервную копию.";

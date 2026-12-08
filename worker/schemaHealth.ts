@@ -14,7 +14,7 @@ export const REQUIRED_D1_COLUMNS = {
   ],
 } as const;
 
-export const REQUIRED_D1_TABLES = ["user", "session", "account", "verification"] as const;
+export const REQUIRED_D1_TABLES = ["app_users", "plants", "plant_photos", "user", "session", "account", "verification"] as const;
 
 export const REQUIRED_D1_TRIGGERS = {
   plants: ["mark_removed_plant_photos"],

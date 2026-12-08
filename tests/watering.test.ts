@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { daysSince, getLastWateredDate, getWateringAnalytics, getWateringHistoryNewestFirst, getWateringStatus, replaceLastWateringDate } from "../src/features/garden/model/watering.ts";
+import { daysSince, getLastWateredDate, getWateringAnalytics, getWateringHistoryNewestFirst, getWateringStatus, normalizeWateringInterval, replaceLastWateringDate } from "../src/features/garden/model/watering.ts";
 import type { UserPlant } from "../src/features/garden/types.ts";
 
 const NOW = Date.parse("2026-08-10T00:00:00.000Z");
@@ -10,6 +10,18 @@ const plant: UserPlant = {
   fertilizingInterval: 30, fertilizingHistory: [], addedAt: "2026-08-01",
   location: "home", notes: [], reminders: [],
 };
+
+
+test("normalizes invalid watering intervals so indicators never have zero drops", () => {
+  assert.equal(normalizeWateringInterval(0), 7);
+  assert.equal(normalizeWateringInterval(-3), 7);
+  assert.equal(normalizeWateringInterval(Number.NaN), 7);
+  assert.equal(normalizeWateringInterval(0.4), 1);
+  assert.equal(normalizeWateringInterval(12), 12);
+
+  const legacyPlant = { ...plant, wateringInterval: 0, wateringHistory: ["2026-08-07"] };
+  assert.equal(getWateringStatus(legacyPlant, NOW).daysUntil, 4);
+});
 
 test("calculates whole days from an explicit clock", () => {
   assert.equal(daysSince("2026-08-07T00:00:00.000Z", NOW), 3);

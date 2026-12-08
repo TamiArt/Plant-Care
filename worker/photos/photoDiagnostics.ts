@@ -128,53 +128,94 @@ export async function handleGetPhotoSyncDiagnostics(
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Diagnostics must remain useful while the schema guard blocks writes.
+  // Inspect schema metadata, then select only columns that actually exist.
   const schema = await inspectD1Schema(env.DB);
-  if (!schema.ready) {
+  const missing = new Set(schema.missingColumns);
+  const plantsAvailable = !schema.missingTables.includes("plants") &&
+    !missing.has("plants.id") &&
+    !missing.has("plants.user_id") &&
+    !missing.has("plants.photo_id");
+  const photosAvailable = !schema.missingTables.includes("plant_photos") &&
+    !missing.has("plant_photos.id") &&
+    !missing.has("plant_photos.user_id") &&
+    !missing.has("plant_photos.plant_id");
+
+  if (!plantsAvailable) {
     return Response.json({
-      ok: false,
-      error: "Облачная база PlantCare требует обновления структуры. Данные не изменялись.",
-      code: "schema_migration_required",
+      ok: true,
+      checkedAt: new Date().toISOString(),
+      checkedReferences: 0,
+      confirmedReferences: 0,
+      issues: [],
+      cloudDiagnosticsAvailable: false,
+      cloudDiagnosticsReason: "Таблица plants отсутствует.",
+      schemaReady: false,
       missingTables: schema.missingTables,
       missingColumns: schema.missingColumns,
       missingTriggers: schema.missingTriggers,
       unsafeTriggers: schema.unsafeTriggers,
-      migrationLedgerAvailable: schema.migrationLedgerAvailable,
       appliedMigrations: schema.appliedMigrations,
       pendingMigrations: schema.pendingMigrations,
-      likelyMigrations: schema.likelyMigrations,
-      migrationLedgerWarning: schema.migrationLedgerWarning,
-      migrationSafetyWarnings: schema.migrationSafetyWarnings,
-      duplicateMigrationVersions: schema.duplicateMigrationVersions,
       migrationLedgerConflicts: schema.migrationLedgerConflicts,
       migrationExecutionBlocked: schema.migrationExecutionBlocked,
-    }, {
-      status: 503,
-      headers: { "Cache-Control": "private, no-store" },
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   }
 
-  const [plantsResult, photosResult] = await Promise.all([
-    env.DB.prepare(`
-      SELECT id, photo_id, photo_ids, deleted_photo_ids, deleted_at
-      FROM plants
-      WHERE user_id = ?1
-      ORDER BY id
-    `).bind(user.id).all<PlantPhotoReferences>(),
-    env.DB.prepare(`
-      SELECT id, plant_id, deleted_at, byte_size, length(photo_blob) AS blob_size
+  const photoIdsExpression = missing.has("plants.photo_ids")
+    ? "CASE WHEN photo_id IS NULL THEN '[]' ELSE json_array(photo_id) END"
+    : "photo_ids";
+  const deletedPhotoIdsExpression = missing.has("plants.deleted_photo_ids")
+    ? "'[]'"
+    : "deleted_photo_ids";
+  const plantDeletedAtExpression = missing.has("plants.deleted_at")
+    ? "NULL"
+    : "deleted_at";
+
+  const plantsResult = await env.DB.prepare(`
+    SELECT id, photo_id, ${photoIdsExpression} AS photo_ids,
+      ${deletedPhotoIdsExpression} AS deleted_photo_ids,
+      ${plantDeletedAtExpression} AS deleted_at
+    FROM plants
+    WHERE user_id = ?1
+    ORDER BY id
+  `).bind(user.id).all<PlantPhotoReferences>();
+
+  let photosResult: { results: StoredPhotoMetadata[] } = { results: [] };
+  if (photosAvailable) {
+    const photoDeletedAtExpression = missing.has("plant_photos.deleted_at") ? "NULL" : "deleted_at";
+    const blobSizeExpression = missing.has("plant_photos.photo_blob")
+      ? "NULL"
+      : "length(photo_blob)";
+    const byteSizeExpression = missing.has("plant_photos.byte_size")
+      ? (missing.has("plant_photos.photo_blob") ? "NULL" : "length(photo_blob)")
+      : "byte_size";
+    photosResult = await env.DB.prepare(`
+      SELECT id, plant_id, ${photoDeletedAtExpression} AS deleted_at,
+        ${byteSizeExpression} AS byte_size, ${blobSizeExpression} AS blob_size
       FROM plant_photos
       WHERE user_id = ?1
       ORDER BY id
-    `).bind(user.id).all<StoredPhotoMetadata>(),
-  ]);
+    `).bind(user.id).all<StoredPhotoMetadata>();
+  }
 
-  const diagnostics = analyzePhotoSyncState(
-    plantsResult.results,
-    photosResult.results,
-  );
-
-  // Optional, read-only pair-level diagnosis. The authenticated client sends
-  // only the plant/photo IDs that failed its membership check.
+  const diagnostics = analyzePhotoSyncState(plantsResult.results, photosResult.results);
+  const availablePlantPhotoReferences = new Set<string>();
+  for (const plant of plantsResult.results) {
+    if (plant.deleted_at !== null) continue;
+    const tombstones = new Set(parseStringArray(plant.deleted_photo_ids));
+    const ids = new Set(parseStringArray(plant.photo_ids));
+    if (plant.photo_id) ids.add(plant.photo_id);
+    for (const id of ids) if (!tombstones.has(id)) availablePlantPhotoReferences.add(id);
+  }
+  const cloudPhotoRows = {
+    totalRecords: photosResult.results.length,
+    activeRecords: photosResult.results.filter(photo => photo.deleted_at === null).length,
+    tombstonedRecords: photosResult.results.filter(photo => photo.deleted_at !== null).length,
+    referencedByAvailablePlantFields: photosResult.results.filter(photo => availablePlantPhotoReferences.has(photo.id)).length,
+    notReferencedByAvailablePlantFields: photosResult.results.filter(photo => !availablePlantPhotoReferences.has(photo.id)).length,
+    referenceCoverageLimited: missing.has("plants.photo_ids"),
+  };
   const requestedPairs = urlSearchParams(request.url);
   const plantsById = new Map(plantsResult.results.map(plant => [plant.id, plant]));
   const photosById = new Map(photosResult.results.map(photo => [photo.id, photo]));
@@ -191,53 +232,44 @@ export async function handleGetPhotoSyncDiagnostics(
       activePlantIdsByPhotoId.set(photoId, owners);
     }
   }
+
   const requestedIssues: PhotoReferenceIssue[] = [];
   let requestedConfirmedReferences = 0;
-
   for (const pair of requestedPairs) {
     const plant = plantsById.get(pair.plantId);
     const photo = photosById.get(pair.photoId);
     let status: PhotoReferenceStatus | null = null;
-
-    if ((activePlantIdsByPhotoId.get(pair.photoId)?.size ?? 0) > 1) {
-      status = "duplicate_reference";
-    } else if (!plant) {
-      status = "missing_plant";
-    } else if (plant.deleted_at !== null) {
-      status = "deleted_plant";
-    } else if (parseStringArray(plant.deleted_photo_ids).includes(pair.photoId)) {
-      status = "deleted_photo_reference";
-    } else if (
-      !parseStringArray(plant.photo_ids).includes(pair.photoId) &&
-      plant.photo_id !== pair.photoId
-    ) {
-      status = "missing_plant_reference";
-    } else if (!photo) {
-      status = "missing_photo_row";
-    } else if (photo.plant_id !== pair.plantId) {
-      status = "wrong_plant";
-    } else if (photo.deleted_at !== null) {
-      status = "deleted_photo_row";
-    } else if (photo.blob_size === null || photo.blob_size <= 0 || photo.blob_size !== photo.byte_size) {
-      status = "missing_photo_blob";
-    }
-
-    if (status) {
-      requestedIssues.push({ plantId: pair.plantId, photoId: pair.photoId, status });
-    } else {
-      requestedConfirmedReferences += 1;
-    }
+    if ((activePlantIdsByPhotoId.get(pair.photoId)?.size ?? 0) > 1) status = "duplicate_reference";
+    else if (!plant) status = "missing_plant";
+    else if (plant.deleted_at !== null) status = "deleted_plant";
+    else if (parseStringArray(plant.deleted_photo_ids).includes(pair.photoId)) status = "deleted_photo_reference";
+    else if (!parseStringArray(plant.photo_ids).includes(pair.photoId) && plant.photo_id !== pair.photoId) status = "missing_plant_reference";
+    else if (!photo) status = "missing_photo_row";
+    else if (photo.plant_id !== pair.plantId) status = "wrong_plant";
+    else if (photo.deleted_at !== null) status = "deleted_photo_row";
+    else if (photo.blob_size === null || photo.blob_size <= 0 || photo.blob_size !== photo.byte_size) status = "missing_photo_blob";
+    if (status) requestedIssues.push({ plantId: pair.plantId, photoId: pair.photoId, status });
+    else requestedConfirmedReferences += 1;
   }
 
   return Response.json({
     ok: true,
     checkedAt: new Date().toISOString(),
     ...diagnostics,
+    cloudPhotoRows,
     requestedIssues,
     requestedConfirmedReferences,
-  }, {
-    headers: {
-      "Cache-Control": "private, no-store",
-    },
-  });
+    cloudDiagnosticsAvailable: photosAvailable,
+    schemaReady: schema.ready,
+    missingTables: schema.missingTables,
+    missingColumns: schema.missingColumns,
+    missingTriggers: schema.missingTriggers,
+    unsafeTriggers: schema.unsafeTriggers,
+    migrationLedgerAvailable: schema.migrationLedgerAvailable,
+    appliedMigrations: schema.appliedMigrations,
+    pendingMigrations: schema.pendingMigrations,
+    likelyMigrations: schema.likelyMigrations,
+    migrationLedgerConflicts: schema.migrationLedgerConflicts,
+    migrationExecutionBlocked: schema.migrationExecutionBlocked,
+  }, { headers: { "Cache-Control": "private, no-store" } });
 }

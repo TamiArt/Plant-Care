@@ -58,6 +58,9 @@ export async function uploadLocalPhotos(
 
     if (!plant || photo.plantId !== plant.id) {
       logGardenSync("photo.upload-skipped", {
+        photoId: photo.id,
+        localPlantId: photo.plantId,
+        referencedPlantId: plant?.id ?? null,
         reason: !plant ? "no-active-plant-reference" : "local-photo-plant-mismatch",
       }, "warn");
       continue;
@@ -65,12 +68,17 @@ export async function uploadLocalPhotos(
 
     if (!(photo.blob instanceof Blob) || photo.blob.size <= 0) {
       logGardenSync("photo.upload-skipped.invalid-local-blob", {
+        photoId: photo.id,
+        plantId: plant.id,
+        blobBytes: photo.blob instanceof Blob ? photo.blob.size : null,
         reason: "empty-or-unreadable-local-blob",
       }, "warn");
       continue;
     }
 
     logGardenSync("photo.upload-item.started", {
+      photoId: photo.id,
+      plantId: plant.id,
       blobBytes: photo.blob.size,
       mimeType: photo.mimeType,
     });
@@ -98,6 +106,8 @@ export async function uploadLocalPhotos(
       );
     } catch (error) {
       logGardenSync("photo.upload-item.failed", {
+        photoId: photo.id,
+        plantId: plant.id,
         error: error instanceof Error ? error.message : "unknown",
       }, "error");
       errors.push(error instanceof Error ? error : new Error("Не удалось синхронизировать фотографию."));
@@ -110,7 +120,8 @@ export async function uploadLocalPhotos(
    * not replaced by a cloud snapshot until every photo has been uploaded.
    */
   logGardenSync(errors.length ? "photo.upload-batch.failed" : "photo.upload-batch.completed", {
-    attemptedPhotoCount: photos.filter(photo => plants.some(plant => plant.deletedAt === null && getPlantPhotoIds(plant).includes(photo.id) && photo.plantId === plant.id)).length,
+    attemptedPhotoCount: photos.filter(photo => plants.some(plant => plant.deletedAt === null && getPlantPhotoIds(plant).includes(photo.id) && photo.plantId === plant.id && photo.blob instanceof Blob && photo.blob.size > 0)).length,
+    localPhotoCount: photos.length,
     failedPhotoCount: errors.length,
   }, errors.length ? "error" : "info");
   if (errors.length > 0) {

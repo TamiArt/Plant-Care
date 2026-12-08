@@ -111,6 +111,26 @@ test("flags duplicate active references across plants", () => {
 test("production health endpoint exposes a build marker for deployment verification", () => {
   const source = readFileSync("worker/index.ts", "utf8");
 
-  assert.match(source, /const WORKER_BUILD = "phone-sync-migration-guard-v5"/);
+  assert.match(source, /const WORKER_BUILD = "phone-sync-partial-diagnostics-v6"/);
   assert.match(source, /workerBuild: WORKER_BUILD/);
+});
+
+
+test("cloud photo diagnostics can inspect the partial schema while sync remains guarded", () => {
+  const source = readFileSync("worker/photos/photoDiagnostics.ts", "utf8");
+  assert.match(source, /photoIdsExpression/);
+  assert.match(source, /deletedPhotoIdsExpression/);
+  assert.match(source, /cloudDiagnosticsAvailable/);
+  assert.match(source, /schemaReady: schema\.ready/);
+  assert.doesNotMatch(source, /if \(!schema\.ready\)\s*\{\s*return Response\.json/);
+});
+
+test("0002 ledger reconciliation is guarded and never reruns destructive DDL", () => {
+  const sql = readFileSync("worker/maintenance/reconcile_0002_migration_ledger.sql", "utf8");
+  assert.match(sql, /INSERT INTO d1_migrations \(name\)/);
+  assert.match(sql, /photo_blob/);
+  assert.match(sql, /cleanup_replaced_plant_photo/);
+  assert.match(sql, /idx_plant_photos_user_id/);
+  assert.match(sql, /idx_plant_photos_plant_id/);
+  assert.doesNotMatch(sql, /^\s*(DROP TABLE|CREATE TABLE|DELETE FROM plant_photos)\b/im);
 });
