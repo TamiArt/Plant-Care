@@ -224,7 +224,7 @@ export async function importGardenBackup(
   plants: UserPlant[],
   photos: PlantPhoto[],
   mode: "replace" | "merge",
-  photosIncluded: boolean,
+  photosComplete: boolean,
 ): Promise<{ importedPlantCount: number; importedPhotoCount: number }> {
   const database = await getGardenDb();
   const transaction = database.transaction(["plants", "photos"], "readwrite");
@@ -236,14 +236,13 @@ export async function importGardenBackup(
     const existingPhotos = await photoStore.getAll();
     const existingPlantIds = new Set(existingPlants.map(plant => plant.id));
     const existingPhotoById = new Map(existingPhotos.map(photo => [photo.id, photo]));
-    const incomingPlantIds = new Set(plants.map(plant => plant.id));
 
     for (const photo of photos) {
       if (!(photo.blob instanceof Blob) || photo.blob.size <= 0) {
         throw new Error("Резервная копия содержит пустой или повреждённый Blob фотографии " + photo.id + ".");
       }
-      if (!incomingPlantIds.has(photo.plantId)) {
-        throw new Error("Резервная копия содержит фотографию без соответствующего растения.");
+      if (typeof photo.plantId !== "string" || !photo.plantId) {
+        throw new Error("Резервная копия содержит фотографию без корректного plantId.");
       }
       const existing = existingPhotoById.get(photo.id);
       if (mode === "merge" && existing && existing.plantId !== photo.plantId) {
@@ -257,7 +256,7 @@ export async function importGardenBackup(
       await plantStore.clear();
       // Legacy v1/v2 JSON files never contained Blob data. Preserve the current
       // photo store when importing them instead of deleting photos we cannot restore.
-      if (photosIncluded) await photoStore.clear();
+      if (photosComplete) await photoStore.clear();
       for (const plant of plants) {
         await plantStore.put(normalizePlantRecord(plant));
         importedPlantCount += 1;
