@@ -132,5 +132,7 @@ test("0002 ledger reconciliation is guarded and never reruns destructive DDL", (
   assert.match(sql, /cleanup_replaced_plant_photo/);
   assert.match(sql, /idx_plant_photos_user_id/);
   assert.match(sql, /idx_plant_photos_plant_id/);
+  assert.match(sql, /SELECT COUNT\(\*\) FROM pragma_table_info\('plant_photos'\)/);
+  assert.match(sql, /name IN \('storage_key', 'deleted_at'\)/);
   assert.doesNotMatch(sql, /^\s*(DROP TABLE|CREATE TABLE|DELETE FROM plant_photos)\b/im);
 });
