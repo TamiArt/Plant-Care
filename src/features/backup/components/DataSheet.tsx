@@ -101,7 +101,7 @@ export interface DataSheetProps {
     mode: "replace" | "merge",
     globalNotes: BackupGlobalNote[] | undefined,
     photos: PlantPhoto[],
-    photosIncluded: boolean,
+    photosComplete: boolean,
   ) => Promise<void>;
 
   onClose: () => void;
@@ -370,20 +370,23 @@ export function DataSheet({
             mergeMode,
             backup.globalNotes,
             restoredPhotos,
-            backup.photosIncluded,
+            backup.photosComplete,
           );
 
           setImportedCount(importedPlants.addedCount);
           setImportedPhotoCount(restoredPhotos.length);
           setPhotosIncluded(backup.photosIncluded);
           setStatus("success");
-          setErrorMsg(backup.photosIncluded
-            ? ""
-            : "Это резервная копия старого формата: фотографии в ней не сохранены. Растения восстановлены без Blob-файлов.");
+          setErrorMsg(!backup.photosIncluded
+            ? "Это резервная копия старого формата: фотографии в ней не сохранены. Растения восстановлены без Blob-файлов."
+            : !backup.photosComplete
+              ? "В файле есть фотографии, но это не полный архив всех локальных Blob. При импорте существующие локальные фото сохранены; отсутствующие в файле восстановить из него нельзя."
+              : "");
           logGardenSync("backup.import.completed", {
             plantCount: importedPlants.addedCount,
             photoCount: restoredPhotos.length,
             photosIncluded: backup.photosIncluded,
+            photosComplete: backup.photosComplete,
             mode: mergeMode,
           });
         } catch (error) {
