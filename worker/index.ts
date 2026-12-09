@@ -14,6 +14,7 @@ import {
   handlePutPhoto,
 } from "./photos/photoRoutes";
 import { handleGetPhotoSyncDiagnostics } from "./photos/photoDiagnostics";
+import { handleGetGlobalNotes, handleSyncGlobalNotes } from "./globalNotes";
 import { inspectAuthD1Schema, inspectD1Schema } from "./schemaHealth";
 
 export interface Env extends AuthEnv {
@@ -287,7 +288,7 @@ export default {
           migrationLedgerConflicts: schema.migrationLedgerConflicts,
           migrationExecutionBlocked: schema.migrationExecutionBlocked,
           workerBuild: WORKER_BUILD,
-          capabilities: ["sync-plants-get", "sync-plants-post", "photo-diagnostics", "photo-binary"],
+          capabilities: ["sync-plants-get", "sync-plants-post", "sync-global-notes-get", "sync-global-notes-post", "photo-diagnostics", "photo-binary"],
           timestamp: new Date().toISOString(),
         }, { headers: { "Cache-Control": "no-store" } }), request);
       } catch (error) {
@@ -477,6 +478,32 @@ export default {
           }, { status: 500, headers: { "Cache-Control": "private, no-store" } }),
           request,
         );
+      }
+    }
+
+    /*
+     * Account-scoped global care notes, including deletion tombstones.
+     */
+    if (
+      url.pathname === "/api/sync/global-notes" &&
+      (request.method === "GET" || request.method === "POST")
+    ) {
+      const schemaBlock = await requireReadyD1Schema(request, env);
+      if (schemaBlock) return schemaBlock;
+      try {
+        const response = request.method === "GET"
+          ? await handleGetGlobalNotes(request, env)
+          : await handleSyncGlobalNotes(request, env);
+        return withCors(response, request);
+      } catch (error) {
+        console.error("Global notes sync failed:", {
+          method: request.method,
+          errorName: error instanceof Error ? error.name : "UnknownError",
+        });
+        return withCors(json({
+          error: "Не удалось синхронизировать общие заметки.",
+          code: "global_notes_sync_failed",
+        }, { status: 500, headers: { "Cache-Control": "private, no-store" } }), request);
       }
     }
 
