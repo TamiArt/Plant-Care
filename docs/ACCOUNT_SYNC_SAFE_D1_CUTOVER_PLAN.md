@@ -177,3 +177,27 @@ Production health endpoint не удалось независимо прочит
 - В этой ветке зафиксирован данный план. Production Worker, D1 bindings, миграции и пользовательские локальные данные не менялись.
 - Следующий кодовый шаг: разделить `AUTH_DB` и app `DB` с тестами, затем добавить синхронизацию общих заметок и безопасную обработку частичных результатов фото.
 - Production health, фактическая схема старой D1 и полнота пользовательского экспорта остаются обязательными проверками до cutover.
+
+---
+
+## Implementation status — 2026-12-09
+
+The branch now contains the first implementation slice:
+
+- `AUTH_DB` is an optional Worker binding for Better Auth. `createAuth()` uses `AUTH_DB ?? DB`, so existing single-binding deployments retain their current behavior until a dedicated auth binding is configured.
+- Garden data APIs continue to use `DB`; schema health now validates the garden schema and Better Auth schema independently.
+- `global_care_notes` migration and account-scoped GET/POST endpoints have been added. Notes include `deleted_at` tombstones and are scoped by the authenticated Better Auth user ID.
+- The global-notes UI stores authenticated notes under a per-user IndexedDB key, reconciles them with the server after the garden account owner is verified, and retries on focus/online rather than running a tight retry loop.
+- Logout clears only the current device's local notes. It does not send cloud deletions.
+- Backup note records preserve optional deletion tombstones.
+
+### Still required before merge / production cutover
+
+1. CI must pass on the complete branch (tests, frontend and Worker TypeScript checks, Vite build, and the isolated local D1 migration chain).
+2. A separate empty Cloudflare D1 database must be created for garden data. Its real database ID is not available to this code session; do not insert a placeholder ID.
+3. `worker/wrangler.toml` must then bind the existing `plantcare-db` as `AUTH_DB` and the new empty D1 as `DB`. This is intentionally not changed before the new ID exists.
+4. Apply the complete migration chain only to the new empty garden D1. `0002_photo_blob.sql` is destructive and must never be run against the existing populated database.
+5. Deploy the Worker only after both bindings and migrations are verified; confirm `/health`, Better Auth login/session, plant sync, photo transfer, global notes, and two-device round-trip.
+6. Export a complete phone backup and retain it separately before importing into the new garden database. Never clear the phone's IndexedDB or delete the old D1 as part of cutover.
+
+The branch is not production-ready until these external database and runtime checks are complete. The current old `wrangler.toml` binding remains unchanged, and no Cloudflare D1 or Worker operation has been performed by this branch work.
