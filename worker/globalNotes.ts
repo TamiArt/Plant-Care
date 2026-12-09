@@ -28,7 +28,7 @@ function isTimestamp(value: unknown): value is string {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
 
-function normalizeNote(value: unknown): GlobalCareNote | null {
+export function normalizeGlobalCareNote(value: unknown): GlobalCareNote | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const note = value as Record<string, unknown>;
   if (
@@ -105,7 +105,7 @@ export async function handleSyncGlobalNotes(request: Request, env: GlobalNotesEn
   if (!Array.isArray(body.notes) || body.notes.length > 5_000) {
     return json({ error: "Поле notes должно быть массивом не более 5000 записей." }, { status: 400 });
   }
-  const notes = body.notes.map(normalizeNote);
+  const notes = body.notes.map(normalizeGlobalCareNote);
   if (notes.some(note => note === null)) {
     return json({ error: "Обнаружена некорректная общая заметка." }, { status: 400 });
   }
