@@ -124,11 +124,12 @@ test("Worker independently blocks plant and photo writes when the D1 schema is i
 });
 
 
-test("manual production Worker deployment verifies v5 while allowing a fail-closed incomplete D1 schema", () => {
+test("manual production Worker deployment requires both D1 schemas to be ready", () => {
   const workflow = readFileSync(".github/workflows/deploy-production-worker.yml", "utf8");
   assert.match(workflow, /account-sync-auth-db-global-notes-v1/);
-  assert.match(workflow, /Server-side sync guard remains active/);
-  assert.doesNotMatch(workflow, /result\.schemaReady !== true \|\| result\.workerBuild/);
+  assert.match(workflow, /result\.schemaReady !== true \|\| result\.appSchemaReady !== true \|\| result\.authSchemaReady !== true/);
+  assert.match(workflow, /production D1 schema is incomplete/);
+  assert.match(workflow, /do not import data or enable user sync/);
 });
 
 
