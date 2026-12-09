@@ -469,7 +469,7 @@ export function parseBackup(
 
   const photosIncluded = (version === 3 || version === 4 || version === BACKUP_VERSION) && Array.isArray(raw.photos);
   if ((version === 3 || version === 4 || version === BACKUP_VERSION) && !photosIncluded) {
-    return { backup: null, error: "Полная резервная копия v3 не содержит списка фотографий." };
+    return { backup: null, error: "Полная резервная копия не содержит списка фотографий." };
   }
   const activePlants = (plants as UserPlant[]).filter(plant => plant.deletedAt === null);
   const plantIds = new Set((plants as UserPlant[]).map(plant => plant.id));
@@ -529,7 +529,7 @@ export function parseBackup(
     plants: plants as UserPlant[],
     photos,
     photosIncluded,
-    photosComplete: version === BACKUP_VERSION && raw.photosComplete === true,
+    photosComplete: (version === 4 || version === BACKUP_VERSION) && raw.photosComplete === true,
     wateringSnapshots: Array.isArray(raw.wateringSnapshots)
       ? raw.wateringSnapshots.filter((item): item is WateringBackupSnapshot =>
           isRecord(item) &&
