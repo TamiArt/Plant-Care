@@ -134,18 +134,21 @@ jobs:
                 }));
                 process.exit(1);
               }
-              if (result.schemaReady !== true) {
-                console.warn("Worker deployed, but D1 schema is still incomplete. Server-side sync guard remains active; plant/photo sync will stay blocked until a separately approved D1 repair.");
-                console.warn(JSON.stringify({
+              if (result.schemaReady !== true || result.appSchemaReady !== true || result.authSchemaReady !== true) {
+                console.error("Production Worker deployed, but the production D1 schema is incomplete. Treat this rollout as FAILED; do not import data or enable user sync.");
+                console.error(JSON.stringify({
+                  appSchemaReady: result.appSchemaReady,
+                  authSchemaReady: result.authSchemaReady,
                   missingTables: result.missingTables,
                   missingColumns: result.missingColumns,
                   missingTriggers: result.missingTriggers,
                   unsafeTriggers: result.unsafeTriggers,
+                  authMissingTables: result.authMissingTables,
                   migrationExecutionBlocked: result.migrationExecutionBlocked
                 }));
-              } else {
-                console.log("Production Worker and D1 schema health check passed.");
+                process.exit(1);
               }
+              console.log("Production Worker and both D1 schemas passed the health check.");
             });
           '
 
