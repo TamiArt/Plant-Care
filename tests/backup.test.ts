@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import "fake-indexeddb/auto";
+import { readFileSync } from "node:fs";
 import { createBackup, createWateringSnapshots, mergeBackupPlants, parseBackup, serializeBackup } from "../src/features/backup/backup.ts";
 import type { UserPlant } from "../src/features/garden/types.ts";
 import type { BackupGlobalNote } from "../src/features/backup/backup.ts";
@@ -277,4 +279,54 @@ test("v3 photo backup is not treated as a complete IndexedDB photo archive", () 
   const parsed = parseBackup(v3);
   assert.equal(parsed.backup?.photosIncluded, true);
   assert.equal(parsed.backup?.photosComplete, false);
+});
+
+
+test("legacy backup import preserves existing local photo Blobs", async () => {
+  const { getGardenDb } = await import("../src/features/garden/repository/gardenDb.ts");
+  const { clearLocalGarden, getAllPlantPhotos, importGardenBackup } = await import(
+    "../src/features/garden/repository/gardenRepository.ts"
+  );
+  const originalBytes = new Uint8Array([1, 2, 3, 4]);
+  const staleBackupBytes = new Uint8Array([9, 9, 9, 9]);
+
+  await clearLocalGarden();
+  try {
+    const database = await getGardenDb();
+    await database.put("photos", {
+      id: "legacy-existing-photo",
+      plantId: plant.id,
+      blob: new Blob([originalBytes], { type: "image/png" }),
+      mimeType: "image/png",
+      width: 2,
+      height: 2,
+      createdAt: "2026-07-20T10:00:00.000Z",
+    });
+
+    const result = await importGardenBackup(
+      [plant],
+      [{
+        id: "legacy-existing-photo",
+        plantId: plant.id,
+        blob: new Blob([staleBackupBytes], { type: "image/png" }),
+        mimeType: "image/png",
+        width: 2,
+        height: 2,
+        createdAt: "2026-07-19T10:00:00.000Z",
+      }],
+      "replace",
+      false,
+    );
+
+    const photos = await getAllPlantPhotos();
+    assert.deepEqual(result, { importedPlantCount: 1, importedPhotoCount: 0 });
+    assert.equal(photos.length, 1);
+    assert.deepEqual(
+      new Uint8Array(await photos[0].blob.arrayBuffer()),
+      originalBytes,
+      "an incomplete legacy backup must not clear or overwrite an existing local Blob",
+    );
+  } finally {
+    await clearLocalGarden();
+  }
 });
