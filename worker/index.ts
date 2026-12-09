@@ -14,7 +14,7 @@ import {
   handlePutPhoto,
 } from "./photos/photoRoutes";
 import { handleGetPhotoSyncDiagnostics } from "./photos/photoDiagnostics";
-import { inspectD1Schema } from "./schemaHealth";
+import { inspectAuthD1Schema, inspectD1Schema } from "./schemaHealth";
 
 export interface Env extends AuthEnv {
   APP_ENV: string;
@@ -171,14 +171,18 @@ async function requireReadyD1Schema(
   env: Env,
 ): Promise<Response | null> {
   try {
-    const schema = await inspectD1Schema(env.DB);
-    if (schema.ready) return null;
+    const [schema, authSchema] = await Promise.all([
+      inspectD1Schema(env.DB),
+      inspectAuthD1Schema(env.AUTH_DB ?? env.DB),
+    ]);
+    if (schema.ready && authSchema.ready) return null;
     return withCors(json({
       error: "Облачная база PlantCare не готова к операциям синхронизации. Данные не изменялись.",
       code: "schema_migration_required",
       diagnosticStage: "sync-schema-guard",
       workerBuild: WORKER_BUILD,
       missingTables: schema.missingTables,
+      authMissingTables: authSchema.missingTables,
       missingColumns: schema.missingColumns,
       missingTriggers: schema.missingTriggers,
       unsafeTriggers: schema.unsafeTriggers,
@@ -258,11 +262,17 @@ export default {
       try {
         await env.DB.prepare("SELECT 1").first();
         healthStage = "schema-inspection";
-        const schema = await inspectD1Schema(env.DB);
+        const [schema, authSchema] = await Promise.all([
+          inspectD1Schema(env.DB),
+          inspectAuthD1Schema(env.AUTH_DB ?? env.DB),
+        ]);
         return withCors(json({
           ok: true,
           database: true,
-          schemaReady: schema.ready,
+          schemaReady: schema.ready && authSchema.ready,
+          appSchemaReady: schema.ready,
+          authSchemaReady: authSchema.ready,
+          authMissingTables: authSchema.missingTables,
           missingTables: schema.missingTables,
           missingColumns: schema.missingColumns,
           missingTriggers: schema.missingTriggers,
