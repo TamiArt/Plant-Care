@@ -27,7 +27,6 @@ import { AppPwaStatus } from "./AppPwaStatus";
 import { resolvePlantDisplay, resolvePlantPresentation } from "./plantPresentation";
 export default function App() {
   const garden = useGarden();
-  const globalCareNotes = useGlobalCareNotes();
   const auth = useAuth();
   const {
     syncNow,
@@ -48,6 +47,11 @@ export default function App() {
     refreshFromCloud:
       garden.refreshFromCloud,
   });
+  const globalCareNotes = useGlobalCareNotes(
+    auth.user?.id ?? null,
+    initialSyncReady,
+    accountMismatch,
+  );
   const [tab, setTab] = useState<Tab>(() =>
     getInitialTab(window.location.search)
   );
