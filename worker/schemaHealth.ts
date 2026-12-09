@@ -12,9 +12,12 @@ export const REQUIRED_D1_COLUMNS = {
     "id", "user_id", "plant_id", "photo_blob", "mime_type", "width",
     "height", "byte_size", "created_at", "updated_at", "deleted_at",
   ],
+  global_care_notes: [
+    "id", "user_id", "date", "content", "created_at", "updated_at", "deleted_at",
+  ],
 } as const;
 
-export const REQUIRED_D1_TABLES = ["app_users", "plants", "plant_photos"] as const;
+export const REQUIRED_D1_TABLES = ["app_users", "plants", "plant_photos", "global_care_notes"] as const;
 
 /** Better Auth tables stay in AUTH_DB; they are not required in the garden DB. */
 export const REQUIRED_AUTH_D1_TABLES = ["user", "session", "account", "verification"] as const;
@@ -35,6 +38,7 @@ export const EXPECTED_D1_MIGRATIONS = [
   "0004_photo_deletion_tombstones.sql",
   "0005_preserve_deleted_photo_tombstones.sql",
   "0006_photo_deletion_timestamp.sql",
+  "0007_global_care_notes.sql",
 ] as const;
 
 export const MIGRATION_HINTS: Record<string, string[]> = {
