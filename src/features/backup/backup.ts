@@ -10,7 +10,9 @@ import type {
 } from "../garden/types";
 
 export const BACKUP_VERSION =
-  4 as const;
+  5 as const;
+
+const PHOTO_BASE64_CHUNK_SIZE = 120;
 
 export type BackupTab =
   | "home"
@@ -429,6 +431,7 @@ export function parseBackup(
     version !== 1 &&
     version !== 2 &&
     version !== 3 &&
+    version !== 4 &&
     version !== BACKUP_VERSION
   ) {
     return {
@@ -464,8 +467,8 @@ export function parseBackup(
     };
   }
 
-  const photosIncluded = (version === 3 || version === BACKUP_VERSION) && Array.isArray(raw.photos);
-  if ((version === 3 || version === BACKUP_VERSION) && !photosIncluded) {
+  const photosIncluded = (version === 3 || version === 4 || version === BACKUP_VERSION) && Array.isArray(raw.photos);
+  if ((version === 3 || version === 4 || version === BACKUP_VERSION) && !photosIncluded) {
     return { backup: null, error: "Полная резервная копия v3 не содержит списка фотографий." };
   }
   const activePlants = (plants as UserPlant[]).filter(plant => plant.deletedAt === null);
@@ -475,8 +478,16 @@ export function parseBackup(
   const photos: BackupPhoto[] = [];
   if (photosIncluded) {
     for (const item of raw.photos as unknown[]) {
+      if (!isRecord(item)) {
+        return { backup: null, error: "В резервной копии обнаружена повреждённая фотография или неверная связь с растением." };
+      }
+      const photoBase64 = version >= 5 && Array.isArray(item.dataBase64Chunks)
+        ? item.dataBase64Chunks.every((chunk): chunk is string => typeof chunk === "string")
+          ? item.dataBase64Chunks.join("")
+          : null
+        : item.dataBase64;
       if (
-        !isRecord(item) ||
+        typeof photoBase64 !== "string" ||
         typeof item.id !== "string" || !item.id ||
         typeof item.plantId !== "string" || !item.plantId ||
         (version === 3 && (!plantIds.has(item.plantId) || !referencesByPlant.get(item.plantId)?.has(item.id))) ||
@@ -485,18 +496,18 @@ export function parseBackup(
         typeof item.height !== "number" || !Number.isFinite(item.height) || item.height < 0 ||
         typeof item.createdAt !== "string" || !Number.isFinite(Date.parse(item.createdAt)) ||
         typeof item.byteLength !== "number" || !Number.isInteger(item.byteLength) || item.byteLength <= 0 ||
-        typeof item.dataBase64 !== "string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(item.dataBase64) ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(photoBase64) ||
         seenPhotoIds.has(item.id)
       ) {
         return { backup: null, error: "В резервной копии обнаружена повреждённая фотография или неверная связь с растением." };
       }
-      const padding = item.dataBase64.endsWith("==") ? 2 : item.dataBase64.endsWith("=") ? 1 : 0;
-      const decodedLength = (item.dataBase64.length / 4) * 3 - padding;
+      const padding = photoBase64.endsWith("==") ? 2 : photoBase64.endsWith("=") ? 1 : 0;
+      const decodedLength = (photoBase64.length / 4) * 3 - padding;
       if (decodedLength !== item.byteLength) {
         return { backup: null, error: "Размер фотографии " + item.id + " не соответствует её данным." };
       }
       seenPhotoIds.add(item.id);
-      photos.push(item as unknown as BackupPhoto);
+      photos.push({ ...item, dataBase64: photoBase64 } as unknown as BackupPhoto);
     }
   }
 
@@ -561,8 +572,18 @@ export function parseBackup(
 export function serializeBackup(
   backup: PlantCareBackup,
 ): string {
+  const readableBackup = {
+    ...backup,
+    // Store photo payloads as short JSON string chunks so editors can navigate
+    // the backup without a single multi-megabyte line per image.
+    photos: backup.photos.map(({ dataBase64, ...photo }) => ({
+      ...photo,
+      dataBase64Chunks: dataBase64.match(new RegExp(`.{1,${PHOTO_BASE64_CHUNK_SIZE}}`, "g")) ?? [],
+    })),
+  };
+
   return JSON.stringify(
-    backup,
+    readableBackup,
     null,
     2,
   );
@@ -571,8 +592,7 @@ export function serializeBackup(
 export function downloadBackup(
   backup: PlantCareBackup,
 ): void {
-  // Keep the exported backup readable in VS Code and other JSON editors.
-  // Base64 photo payloads remain single JSON strings, as required by JSON.
+  // Photo payloads are chunked into separate JSON array entries by serializeBackup.
   const blob = new Blob(
     [serializeBackup(backup)],
     {
