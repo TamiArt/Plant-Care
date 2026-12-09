@@ -8,9 +8,11 @@ export interface GlobalCareNote {
   content: string;
   createdAt: string;
   updatedAt: string;
+  deletedAt?: string | null;
 }
 
 const STORAGE_KEY = "garden:globalCareNotes";
+const ACCOUNT_OWNER_KEY = "garden:accountOwnerUserId";
 
 function todayLocal(): string {
   const now = new Date();
@@ -31,76 +33,181 @@ function normalizeNotes(value: unknown): GlobalCareNote[] {
     const note = item as Partial<GlobalCareNote>;
     return typeof note.id === "string"
       && typeof note.date === "string"
-      && /^\d{4}-\d{2}-\d{2}$/.test(note.date)
+      && /^\\d{4}-\\d{2}-\\d{2}$/.test(note.date)
       && typeof note.content === "string"
       && typeof note.createdAt === "string"
-      && typeof note.updatedAt === "string";
+      && typeof note.updatedAt === "string"
+      && (note.deletedAt === undefined || note.deletedAt === null || typeof note.deletedAt === "string");
   }).sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export function useGlobalCareNotes() {
+function mergeNotes(...groups: GlobalCareNote[][]): GlobalCareNote[] {
+  const byId = new Map<string, GlobalCareNote>();
+  for (const note of groups.flat()) {
+    const current = byId.get(note.id);
+    if (!current || note.updatedAt > current.updatedAt ||
+      (note.updatedAt === current.updatedAt && Boolean(note.deletedAt) && !current.deletedAt)) {
+      byId.set(note.id, note);
+    }
+  }
+  return normalizeNotes([...byId.values()]);
+}
+
+async function requestCloudNotes(method: "GET" | "POST", notes?: GlobalCareNote[]) {
+  const response = await fetch("/api/sync/global-notes", {
+    method,
+    credentials: "include",
+    headers: method === "POST" ? { "Content-Type": "application/json" } : undefined,
+    body: method === "POST" ? JSON.stringify({ notes }) : undefined,
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error(response.status === 401
+    ? "Войдите в аккаунт для синхронизации общих заметок."
+    : `Сервер не подтвердил синхронизацию общих заметок (HTTP ${response.status}).`);
+  const payload = await response.json() as { notes?: unknown };
+  return normalizeNotes(payload.notes);
+}
+
+export function useGlobalCareNotes(
+  userId: string | null,
+  accountReady: boolean,
+  accountMismatch: boolean,
+) {
   const [notes, setNotes] = useState<GlobalCareNote[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const storageKey = userId ? `${STORAGE_KEY}:${userId}` : STORAGE_KEY;
+
+  const syncCloud = useCallback(async () => {
+    if (!userId || !accountReady || accountMismatch) return;
+    try {
+      const [localValue, remote] = await Promise.all([
+        getMetaValue<unknown>(storageKey),
+        requestCloudNotes("GET"),
+      ]);
+      const merged = mergeNotes(normalizeNotes(localValue), remote);
+      await setMetaValue(storageKey, merged);
+      const confirmed = await requestCloudNotes("POST", merged);
+      const finalNotes = mergeNotes(merged, confirmed);
+      await setMetaValue(storageKey, finalNotes);
+      setNotes(finalNotes);
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось синхронизировать общие заметки.");
+    }
+  }, [accountMismatch, accountReady, storageKey, userId]);
 
   useEffect(() => {
     let active = true;
-    void getMetaValue<unknown>(STORAGE_KEY)
-      .then(value => {
-        if (active) setNotes(normalizeNotes(value));
-      })
-      .catch(() => {
+    if (!accountReady) return () => { active = false; };
+    void (async () => {
+      try {
+        const localValue = await getMetaValue<unknown>(storageKey);
+        let localNotes = normalizeNotes(localValue);
+        if (userId && !accountMismatch) {
+          const owner = await getMetaValue<unknown>(ACCOUNT_OWNER_KEY);
+          if (owner === userId) {
+            const legacy = normalizeNotes(await getMetaValue<unknown>(STORAGE_KEY));
+            localNotes = mergeNotes(localNotes, legacy);
+          } else {
+            // Never upload unowned local notes into a different account.
+            localNotes = [];
+          }
+          try {
+            const remote = await requestCloudNotes("GET");
+            const merged = mergeNotes(localNotes, remote);
+            await setMetaValue(storageKey, merged);
+            if (owner === userId) {
+              const confirmed = await requestCloudNotes("POST", merged);
+              localNotes = mergeNotes(merged, confirmed);
+              await setMetaValue(storageKey, localNotes);
+            } else {
+              localNotes = merged;
+            }
+          } catch (cause) {
+            if (owner !== userId) throw cause;
+            setError(cause instanceof Error ? cause.message : "Облачные заметки временно недоступны.");
+          }
+        }
+        if (active) setNotes(localNotes);
+      } catch {
         if (active) setError("Не удалось загрузить общие заметки.");
-      })
-      .finally(() => {
+      } finally {
         if (active) setReady(true);
-      });
+      }
+    })();
     return () => { active = false; };
-  }, []);
+  }, [accountReady, accountMismatch, storageKey, userId]);
+
+  useEffect(() => {
+    if (!userId || !accountReady || accountMismatch) return;
+    const retry = () => { void syncCloud(); };
+    window.addEventListener("online", retry);
+    window.addEventListener("focus", retry);
+    return () => {
+      window.removeEventListener("online", retry);
+      window.removeEventListener("focus", retry);
+    };
+  }, [accountMismatch, accountReady, syncCloud, userId]);
 
   const commit = useCallback(async (next: GlobalCareNote[]) => {
     const normalized = normalizeNotes(next);
     try {
-      await setMetaValue(STORAGE_KEY, normalized);
+      await setMetaValue(storageKey, normalized);
       setNotes(normalized);
       setError(null);
+      if (userId && accountReady && !accountMismatch) {
+        try {
+          const confirmed = await requestCloudNotes("POST", normalized);
+          const finalNotes = mergeNotes(normalized, confirmed);
+          await setMetaValue(storageKey, finalNotes);
+          setNotes(finalNotes);
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : "Заметка сохранена локально; облачная синхронизация ожидает подключения.");
+        }
+      }
       return true;
     } catch {
       setError("Не удалось сохранить заметку. Проверьте свободное место в браузере.");
       return false;
     }
-  }, []);
+  }, [accountMismatch, accountReady, storageKey, userId]);
 
   const addNote = useCallback(async (content: string, date: string) => {
     const trimmed = content.trim();
-    if (!trimmed || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    if (!trimmed || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return false;
     const now = new Date().toISOString();
     return commit([{
-      id: createId(),
-      date,
-      content: trimmed,
-      createdAt: now,
-      updatedAt: now,
+      id: createId(), date, content: trimmed, createdAt: now, updatedAt: now, deletedAt: null,
     }, ...notes]);
   }, [commit, notes]);
 
   const updateNote = useCallback(async (id: string, content: string, date: string) => {
     const trimmed = content.trim();
-    if (!trimmed || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    if (!trimmed || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return false;
     const now = new Date().toISOString();
     return commit(notes.map(note => note.id === id
-      ? { ...note, content: trimmed, date, updatedAt: now }
+      ? { ...note, content: trimmed, date, updatedAt: now, deletedAt: null }
       : note));
   }, [commit, notes]);
 
   const deleteNote = useCallback(async (id: string) => {
-    return commit(notes.filter(note => note.id !== id));
+    const now = new Date().toISOString();
+    return commit(notes.map(note => note.id === id
+      ? { ...note, updatedAt: now, deletedAt: now }
+      : note));
   }, [commit, notes]);
 
   const replaceNotes = useCallback(async (incoming: GlobalCareNote[], mode: "replace" | "merge") => {
-    return commit(mode === "replace"
-      ? incoming
-      : [...notes, ...incoming.filter(note => !notes.some(existing => existing.id === note.id))]);
+    if (mode === "merge") {
+      return commit(mergeNotes(notes, incoming));
+    }
+    const incomingIds = new Set(incoming.map(note => note.id));
+    const now = new Date().toISOString();
+    const tombstones = notes
+      .filter(note => !incomingIds.has(note.id) && !note.deletedAt)
+      .map(note => ({ ...note, updatedAt: now, deletedAt: now }));
+    return commit(mergeNotes(incoming, tombstones));
   }, [commit, notes]);
 
   return { notes, ready, error, addNote, updateNote, deleteNote, replaceNotes };
