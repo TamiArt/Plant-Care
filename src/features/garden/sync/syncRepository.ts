@@ -43,7 +43,7 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       const workerBuild = typeof record.workerBuild === "string" ? record.workerBuild : null;
       // Sync is allowed only against the exact Worker build that includes
       // partial-schema photo diagnostics and the matching fail-closed guards.
-      const expectedBuild = "phone-sync-partial-diagnostics-v6";
+      const expectedBuild = "account-sync-auth-db-global-notes-v1";
       const supportedBuilds = [expectedBuild];
       const buildMatches = typeof workerBuild === "string" && supportedBuilds.includes(workerBuild);
       const schemaReady = record.schemaReady === true;
