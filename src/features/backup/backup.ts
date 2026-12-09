@@ -571,10 +571,10 @@ export function serializeBackup(
 export function downloadBackup(
   backup: PlantCareBackup,
 ): void {
-  // Compact JSON avoids the CPU and file-size overhead of pretty-printing
-  // large Base64 photo payloads on mobile browsers.
+  // Keep the exported backup readable in VS Code and other JSON editors.
+  // Base64 photo payloads remain single JSON strings, as required by JSON.
   const blob = new Blob(
-    [JSON.stringify(backup)],
+    [serializeBackup(backup)],
     {
       type:
         "application/json;charset=utf-8",
