@@ -35,6 +35,7 @@ export interface BackupGlobalNote {
   content: string;
   createdAt: string;
   updatedAt: string;
+  deletedAt?: string | null;
 }
 
 export interface BackupPhoto {
@@ -539,7 +540,9 @@ export function parseBackup(
             /^\d{4}-\d{2}-\d{2}$/.test(item.date) &&
             typeof item.content === "string" &&
             typeof item.createdAt === "string" &&
-            typeof item.updatedAt === "string",
+            typeof item.updatedAt === "string" &&
+            (item.deletedAt === undefined || item.deletedAt === null ||
+              (typeof item.deletedAt === "string" && Number.isFinite(Date.parse(item.deletedAt)))),
           ),
         }
       : {}),
