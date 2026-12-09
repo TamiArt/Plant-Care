@@ -28,6 +28,14 @@ const plant: UserPlant = {
   reminders: [{ id: "reminder-1", title: "Пересадить", date: "2026-08-10", done: false }],
 };
 
+test("serializes backups as readable multiline JSON for code editors", () => {
+  const serialized = serializeBackup(createBackup([plant]));
+
+  assert.match(serialized, /^\{\n  "app": "plantcare",/);
+  assert.match(serialized, /\n  "plants": \[/);
+  assert.doesNotThrow(() => JSON.parse(serialized));
+});
+
 test("round-trips garden data, global notes and portable settings in full backup v4", () => {
   const globalNotes: BackupGlobalNote[] = [{
     id: "global-note-1",
