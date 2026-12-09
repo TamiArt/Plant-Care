@@ -7,6 +7,7 @@ import {
   findMigrationLedgerConflicts,
   findMissingD1Columns,
   findMissingD1Tables,
+  findMissingAuthD1Tables,
   findPendingD1Migrations,
   normalizeMigrationName,
   REQUIRED_D1_COLUMNS,
@@ -55,12 +56,19 @@ test("requires the tombstone trigger and rejects legacy hard-delete triggers", (
 });
 
 
-test("detects missing application and Better Auth tables without reading user rows", () => {
+test("garden database validation does not require Better Auth tables", () => {
   assert.deepEqual(findMissingD1Tables(["user", "session"]), [
-    "app_users", "plants", "plant_photos", "account", "verification",
+    "app_users", "plants", "plant_photos",
   ]);
-  assert.deepEqual(findMissingD1Tables([
-    "app_users", "plants", "plant_photos", "user", "session", "account", "verification",
+  assert.deepEqual(findMissingD1Tables(["app_users", "plants", "plant_photos"]), []);
+});
+
+test("Better Auth schema is checked independently in the auth database", () => {
+  assert.deepEqual(findMissingAuthD1Tables(["user", "session"]), [
+    "account", "verification",
+  ]);
+  assert.deepEqual(findMissingAuthD1Tables([
+    "user", "session", "account", "verification",
   ]), []);
 });
 
