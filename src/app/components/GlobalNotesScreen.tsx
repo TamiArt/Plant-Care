@@ -207,16 +207,20 @@ export function useGlobalCareNotes(
   }, [commit, notes]);
 
   const replaceNotes = useCallback(async (incoming: GlobalCareNote[], mode: "replace" | "merge") => {
+    // Read the latest IndexedDB snapshot so an import cannot race the initial
+    // account-scoped load and accidentally discard notes that are still loading.
+    const stored = normalizeNotes(await getMetaValue<unknown>(storageKey));
+    const current = mergeNotes(notes, stored);
     if (mode === "merge") {
-      return commit(mergeNotes(notes, incoming));
+      return commit(mergeNotes(current, incoming));
     }
     const incomingIds = new Set(incoming.map(note => note.id));
     const now = new Date().toISOString();
-    const tombstones = notes
+    const tombstones = current
       .filter(note => !incomingIds.has(note.id) && !note.deletedAt)
       .map(note => ({ ...note, updatedAt: now, deletedAt: now }));
     return commit(mergeNotes(incoming, tombstones));
-  }, [commit, notes]);
+  }, [commit, notes, storageKey]);
 
   const clearLocalNotes = useCallback(async () => {
     try {
