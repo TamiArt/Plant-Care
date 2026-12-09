@@ -58,9 +58,9 @@ test("requires the tombstone trigger and rejects legacy hard-delete triggers", (
 
 test("garden database validation does not require Better Auth tables", () => {
   assert.deepEqual(findMissingD1Tables(["user", "session"]), [
-    "app_users", "plants", "plant_photos",
+    "app_users", "plants", "plant_photos", "global_care_notes",
   ]);
-  assert.deepEqual(findMissingD1Tables(["app_users", "plants", "plant_photos"]), []);
+  assert.deepEqual(findMissingD1Tables(["app_users", "plants", "plant_photos", "global_care_notes"]), []);
 });
 
 test("Better Auth schema is checked independently in the auth database", () => {
