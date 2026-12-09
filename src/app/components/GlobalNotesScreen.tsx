@@ -78,6 +78,12 @@ export function useGlobalCareNotes(
   const [error, setError] = useState<string | null>(null);
   const storageKey = userId ? `${STORAGE_KEY}:${userId}` : STORAGE_KEY;
 
+  useEffect(() => {
+    setNotes([]);
+    setReady(false);
+    setError(null);
+  }, [userId]);
+
   const syncCloud = useCallback(async () => {
     if (!userId || !accountReady || accountMismatch) return;
     try {
@@ -118,6 +124,8 @@ export function useGlobalCareNotes(
             const merged = mergeNotes(localNotes, remote);
             await setMetaValue(storageKey, merged);
             if (owner === userId) {
+              // The legacy unscoped cache has been copied into this verified account.
+              await setMetaValue(STORAGE_KEY, []);
               const confirmed = await requestCloudNotes("POST", merged);
               localNotes = mergeNotes(merged, confirmed);
               await setMetaValue(storageKey, localNotes);
