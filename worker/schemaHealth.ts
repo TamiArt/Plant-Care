@@ -14,7 +14,10 @@ export const REQUIRED_D1_COLUMNS = {
   ],
 } as const;
 
-export const REQUIRED_D1_TABLES = ["app_users", "plants", "plant_photos", "user", "session", "account", "verification"] as const;
+export const REQUIRED_D1_TABLES = ["app_users", "plants", "plant_photos"] as const;
+
+/** Better Auth tables stay in AUTH_DB; they are not required in the garden DB. */
+export const REQUIRED_AUTH_D1_TABLES = ["user", "session", "account", "verification"] as const;
 
 export const REQUIRED_D1_TRIGGERS = {
   plants: ["mark_removed_plant_photos"],
@@ -128,6 +131,23 @@ export function findLikelyD1Migrations(
 export function findMissingD1Tables(actual: readonly string[]): string[] {
   const existing = new Set(actual);
   return REQUIRED_D1_TABLES.filter(table => !existing.has(table));
+}
+
+export function findMissingAuthD1Tables(actual: readonly string[]): string[] {
+  const existing = new Set(actual);
+  return REQUIRED_AUTH_D1_TABLES.filter(table => !existing.has(table));
+}
+
+/** Inspect only Better Auth table presence in the dedicated auth database. */
+export async function inspectAuthD1Schema(db: D1Database): Promise<{
+  ready: boolean;
+  missingTables: string[];
+}> {
+  const result = await db.prepare(
+    "SELECT name FROM sqlite_schema WHERE type = 'table'",
+  ).all<{ name: string }>();
+  const missingTables = findMissingAuthD1Tables(result.results.map(row => row.name));
+  return { ready: missingTables.length === 0, missingTables };
 }
 
 export function findMissingD1Columns(
