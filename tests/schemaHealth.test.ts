@@ -84,7 +84,6 @@ test("maps missing production schema elements to the existing migration files", 
     "0004_photo_deletion_tombstones.sql",
     "0005_preserve_deleted_photo_tombstones.sql",
     "0006_photo_deletion_timestamp.sql",
-    "0007_global_care_notes.sql",
   ]);
 });
 
@@ -99,6 +98,7 @@ test("reads migration names with or without the SQL extension", () => {
     "0004_photo_deletion_tombstones.sql",
     "0005_preserve_deleted_photo_tombstones.sql",
     "0006_photo_deletion_timestamp.sql",
+    "0007_global_care_notes.sql",
   ]);
 });
 
