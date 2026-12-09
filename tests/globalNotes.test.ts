@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { normalizeGlobalCareNote } from "../worker/globalNotes.ts";
+
+test("normalizes a valid global care note and preserves a deletion tombstone", () => {
+  const note = normalizeGlobalCareNote({
+    id: "note-1",
+    date: "2026-12-09",
+    content: "  Обработала растения от клеща  ",
+    createdAt: "2026-12-09T08:00:00.000Z",
+    updatedAt: "2026-12-09T09:00:00.000Z",
+    deletedAt: "2026-12-09T10:00:00.000Z",
+  });
+  assert.deepEqual(note, {
+    id: "note-1",
+    date: "2026-12-09",
+    content: "Обработала растения от клеща",
+    createdAt: "2026-12-09T08:00:00.000Z",
+    updatedAt: "2026-12-09T09:00:00.000Z",
+    deletedAt: "2026-12-09T10:00:00.000Z",
+  });
+});
+
+test("accepts an active note without a deletedAt field", () => {
+  const note = normalizeGlobalCareNote({
+    id: "note-2",
+    date: "2026-12-09",
+    content: "Полив",
+    createdAt: "2026-12-09T08:00:00.000Z",
+    updatedAt: "2026-12-09T09:00:00.000Z",
+  });
+  assert.equal(note?.deletedAt, null);
+});
+
+test("rejects malformed dates, empty content, and oversized note payloads", () => {
+  const base = {
+    id: "note-3",
+    date: "2026-12-09",
+    content: "Заметка",
+    createdAt: "2026-12-09T08:00:00.000Z",
+    updatedAt: "2026-12-09T09:00:00.000Z",
+  };
+  assert.equal(normalizeGlobalCareNote({ ...base, date: "09.12.2026" }), null);
+  assert.equal(normalizeGlobalCareNote({ ...base, content: "   " }), null);
+  assert.equal(normalizeGlobalCareNote({ ...base, content: "x".repeat(20_001) }), null);
+  assert.equal(normalizeGlobalCareNote({ ...base, deletedAt: "not-a-date" }), null);
+});
