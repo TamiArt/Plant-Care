@@ -47,6 +47,10 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       const supportedBuilds = [expectedBuild];
       const buildMatches = typeof workerBuild === "string" && supportedBuilds.includes(workerBuild);
       const schemaReady = record.schemaReady === true;
+      const authSchemaReady = record.authSchemaReady === true;
+      const authMissingTables = Array.isArray(record.authMissingTables)
+        ? record.authMissingTables.filter((item): item is string => typeof item === "string")
+        : [];
       const missingTables = Array.isArray(record.missingTables)
         ? record.missingTables.filter((item): item is string => typeof item === "string")
         : [];
@@ -96,6 +100,8 @@ async function probeWorkerRuntime(force = false): Promise<void> {
         ok: response.ok && record.ok === true,
         databaseAvailable: record.database === true,
         schemaReady,
+        authSchemaReady,
+        authMissingTables: authMissingTables.join(",") || null,
         missingTableCount: missingTables.length,
         missingTables: missingTables.join(",") || null,
         missingColumnCount: missingColumns.length,
@@ -141,6 +147,8 @@ async function probeWorkerRuntime(force = false): Promise<void> {
           workerBuild,
           expectedBuild,
           schemaReady,
+          authSchemaReady,
+          authMissingTables: authMissingTables.join(",") || null,
           missingTableCount: missingTables.length,
           missingTables: missingTables.join(",") || null,
           missingColumnCount: missingColumns.length,
@@ -166,6 +174,7 @@ async function probeWorkerRuntime(force = false): Promise<void> {
         if (reason === "database-schema-incomplete") {
           const schemaProblems = [
             ...missingTables.map(table => `таблица ${table}`),
+            ...authMissingTables.map(table => `таблица авторизации ${table} в AUTH_DB`),
             ...missingColumns.map(column => `поле ${column}`),
             ...missingTriggers.map(trigger => `отсутствует trigger ${trigger}`),
             ...unsafeTriggers.map(trigger => `небезопасный старый trigger ${trigger}`),
