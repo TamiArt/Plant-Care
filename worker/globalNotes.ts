@@ -87,18 +87,7 @@ export async function handleGetGlobalNotes(request: Request, env: GlobalNotesEnv
   const user = await getUser(request, env);
   if (!user) return json({ error: "Unauthorized" }, { status: 401 });
   await ensureAppUser(env, user);
-  const persistedNotes = await readNotes(env, user.id);
-  const persistedIds = new Set(persistedNotes.map(note => note.id));
-  const rejectedIds = noteIds.filter(id => !persistedIds.has(id));
-  if (rejectedIds.length > 0) {
-    return json({
-      error: "Сервер не подтвердил сохранение части заметок из-за конфликта идентификаторов.",
-      code: "global_note_id_conflict",
-      rejectedCount: rejectedIds.length,
-    }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
-  }
-
-  return json({ notes: persistedNotes, syncedAt: new Date().toISOString() }, {
+  return json({ notes: await readNotes(env, user.id), syncedAt: new Date().toISOString() }, {
     headers: { "Cache-Control": "private, no-store" },
   });
 }
@@ -146,7 +135,18 @@ export async function handleSyncGlobalNotes(request: Request, env: GlobalNotesEn
     ));
   }
 
-  return json({ notes: await readNotes(env, user.id), syncedAt: new Date().toISOString() }, {
+  const persistedNotes = await readNotes(env, user.id);
+  const persistedIds = new Set(persistedNotes.map(note => note.id));
+  const rejectedIds = noteIds.filter(id => !persistedIds.has(id));
+  if (rejectedIds.length > 0) {
+    return json({
+      error: "Сервер не подтвердил сохранение части заметок из-за конфликта идентификаторов.",
+      code: "global_note_id_conflict",
+      rejectedCount: rejectedIds.length,
+    }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  return json({ notes: persistedNotes, syncedAt: new Date().toISOString() }, {
     headers: { "Cache-Control": "private, no-store" },
   });
 }
