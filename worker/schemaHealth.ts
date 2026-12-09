@@ -42,6 +42,7 @@ export const EXPECTED_D1_MIGRATIONS = [
 ] as const;
 
 export const MIGRATION_HINTS: Record<string, string[]> = {
+  "global_care_notes": ["0007_global_care_notes.sql"],
   "plants.photo_ids": ["0003_photo_gallery.sql"],
   "plants.deleted_photo_ids": ["0004_photo_deletion_tombstones.sql"],
   "plants.misting_enabled": ["0004_care_preferences.sql"],
@@ -233,7 +234,7 @@ export async function inspectD1Schema(db: D1Database): Promise<{
   }
 
   const likelyMigrations = findLikelyD1Migrations(
-    missingColumns,
+    [...missingTables, ...missingColumns],
     missingTriggers,
     unsafeTriggers,
   );
