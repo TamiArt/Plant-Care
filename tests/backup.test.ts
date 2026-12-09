@@ -35,6 +35,13 @@ test("round-trips garden data, global notes and portable settings in full backup
     content: "Обработала все растения от клеща",
     createdAt: "2026-10-15T09:00:00.000Z",
     updatedAt: "2026-10-15T09:00:00.000Z",
+  }, {
+    id: "global-note-deleted",
+    date: "2026-10-14",
+    content: "Удалённая запись",
+    createdAt: "2026-10-14T09:00:00.000Z",
+    updatedAt: "2026-10-16T09:00:00.000Z",
+    deletedAt: "2026-10-16T09:00:00.000Z",
   }];
   const original = createBackup([plant], {
     lastActiveTab: "garden",
