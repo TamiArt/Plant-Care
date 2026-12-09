@@ -102,8 +102,8 @@ export async function handleSyncGlobalNotes(request: Request, env: GlobalNotesEn
   } catch {
     return json({ error: "Некорректный JSON." }, { status: 400 });
   }
-  if (!Array.isArray(body.notes) || body.notes.length > 5_000) {
-    return json({ error: "Поле notes должно быть массивом не более 5000 записей." }, { status: 400 });
+  if (!Array.isArray(body.notes) || body.notes.length > 1_000) {
+    return json({ error: "Поле notes должно быть массивом не более 1000 записей." }, { status: 400 });
   }
   const notes = body.notes.map(normalizeGlobalCareNote);
   if (notes.some(note => note === null)) {
@@ -116,7 +116,11 @@ export async function handleSyncGlobalNotes(request: Request, env: GlobalNotesEn
 
   await ensureAppUser(env, user);
   if (notes.length) {
-    await env.DB.batch((notes as GlobalCareNote[]).map(note =>
+    const normalizedNotes = notes as GlobalCareNote[];
+    // Keep each D1 batch comfortably below the per-batch statement limit.
+    for (let offset = 0; offset < normalizedNotes.length; offset += 50) {
+      const chunk = normalizedNotes.slice(offset, offset + 50);
+      await env.DB.batch(chunk.map(note =>
       env.DB.prepare(`
         INSERT INTO global_care_notes (
           id, user_id, date, content, created_at, updated_at, deleted_at
@@ -132,7 +136,8 @@ export async function handleSyncGlobalNotes(request: Request, env: GlobalNotesEn
         note.id, user.id, note.date, note.content,
         note.createdAt, note.updatedAt, note.deletedAt,
       ),
-    ));
+      ));
+    }
   }
 
   const persistedNotes = await readNotes(env, user.id);
