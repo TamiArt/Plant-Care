@@ -210,7 +210,19 @@ export function useGlobalCareNotes(
     return commit(mergeNotes(incoming, tombstones));
   }, [commit, notes]);
 
-  return { notes, ready, error, addNote, updateNote, deleteNote, replaceNotes };
+  const clearLocalNotes = useCallback(async () => {
+    try {
+      await setMetaValue(storageKey, []);
+      setNotes([]);
+      setError(null);
+      return true;
+    } catch {
+      setError("Не удалось очистить локальные общие заметки.");
+      return false;
+    }
+  }, [storageKey]);
+
+  return { notes, ready, error, addNote, updateNote, deleteNote, replaceNotes, clearLocalNotes };
 }
 
 function formatDate(value: string): string {
