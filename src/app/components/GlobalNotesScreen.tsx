@@ -210,9 +210,13 @@ export function useGlobalCareNotes(
     // Read the latest IndexedDB snapshot so an import cannot race the initial
     // account-scoped load and accidentally discard notes that are still loading.
     const stored = normalizeNotes(await getMetaValue<unknown>(storageKey));
-    const current = mergeNotes(notes, stored);
+    let current = mergeNotes(notes, stored);
     if (mode === "merge") {
       return commit(mergeNotes(current, incoming));
+    }
+    if (userId && accountReady && !accountMismatch) {
+      // Include cloud-only notes before generating tombstones for replace mode.
+      current = mergeNotes(current, await requestCloudNotes("GET"));
     }
     const incomingIds = new Set(incoming.map(note => note.id));
     const now = new Date().toISOString();
