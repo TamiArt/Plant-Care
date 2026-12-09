@@ -87,6 +87,12 @@ test("maps missing production schema elements to the existing migration files", 
   ]);
 });
 
+test("maps a missing global notes table to its additive migration", () => {
+  assert.deepEqual(findLikelyD1Migrations(["global_care_notes"], [], []), [
+    "0007_global_care_notes.sql",
+  ]);
+});
+
 test("reads migration names with or without the SQL extension", () => {
   assert.equal(normalizeMigrationName("0003_photo_gallery"), "0003_photo_gallery.sql");
   assert.deepEqual(findPendingD1Migrations([
