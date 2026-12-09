@@ -234,6 +234,7 @@ export function GlobalNotesScreen({
   const [editContent, setEditContent] = useState("");
   const [editDate, setEditDate] = useState(todayLocal);
   const [saving, setSaving] = useState(false);
+  const visibleNotes = notes.filter(note => !note.deletedAt);
 
   const handleAdd = async () => {
     if (!content.trim() || saving) return;
@@ -289,14 +290,14 @@ export function GlobalNotesScreen({
         {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {!ready ? (
           <p className="py-8 text-center text-sm text-muted-foreground">Загружаем заметки…</p>
-        ) : notes.length === 0 ? (
+        ) : visibleNotes.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border px-5 py-10 text-center">
             <StickyNote size={30} className="mx-auto mb-2 text-muted-foreground opacity-50" />
             <p className="text-sm font-medium text-foreground">Пока нет общих заметок</p>
             <p className="mt-1 text-xs text-muted-foreground">Первая запись может относиться сразу ко всем растениям.</p>
           </div>
         ) : (
-          notes.map(note => (
+          visibleNotes.map(note => (
             <article key={note.id} className="rounded-2xl border border-border bg-card p-4">
               {editingId === note.id ? (
                 <>
