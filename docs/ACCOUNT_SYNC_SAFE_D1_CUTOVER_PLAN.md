@@ -182,22 +182,45 @@ Production health endpoint не удалось независимо прочит
 
 ## Implementation status — 2026-12-09
 
-The branch now contains the first implementation slice:
+### Completed in branch `fix/account-sync-safe-d1-cutover`
 
-- `AUTH_DB` is an optional Worker binding for Better Auth. `createAuth()` uses `AUTH_DB ?? DB`, so existing single-binding deployments retain their current behavior until a dedicated auth binding is configured.
-- Garden data APIs continue to use `DB`; schema health now validates the garden schema and Better Auth schema independently.
-- `global_care_notes` migration and account-scoped GET/POST endpoints have been added. Notes include `deleted_at` tombstones and are scoped by the authenticated Better Auth user ID.
-- The global-notes UI stores authenticated notes under a per-user IndexedDB key, reconciles them with the server after the garden account owner is verified, and retries on focus/online rather than running a tight retry loop.
-- Logout clears only the current device's local notes. It does not send cloud deletions.
-- Backup note records preserve optional deletion tombstones.
+- Better Auth uses `AUTH_DB ?? DB`; garden API handlers continue using `DB`.
+- `worker/wrangler.toml` now binds the existing `plantcare-db` to `AUTH_DB` and the supplied `plantcare-garden-data` UUID to `DB`.
+- Schema health checks the app schema and Better Auth schema separately.
+- Migration `0007_global_care_notes.sql`, account-scoped GET/POST endpoints, and deletion tombstones are implemented.
+- Global notes are stored per account locally, reconciled with the server, and retried on focus/online without a tight retry loop. Logout does not delete cloud notes.
+- Backup serialization preserves global-note tombstones.
+- PR #58 remains open and draft. No production D1 migration, Worker deployment, production data import, or PR merge has been performed.
 
-### Still required before merge / production cutover
+### Latest verified automation
 
-1. CI must pass on the complete branch (tests, frontend and Worker TypeScript checks, Vite build, and the isolated local D1 migration chain).
-2. A separate empty Cloudflare D1 database must be created for garden data. Its real database ID is not available to this code session; do not insert a placeholder ID.
-3. `worker/wrangler.toml` must then bind the existing `plantcare-db` as `AUTH_DB` and the new empty D1 as `DB`. This is intentionally not changed before the new ID exists.
-4. Apply the complete migration chain only to the new empty garden D1. `0002_photo_blob.sql` is destructive and must never be run against the existing populated database.
-5. Deploy the Worker only after both bindings and migrations are verified; confirm `/health`, Better Auth login/session, plant sync, photo transfer, global notes, and two-device round-trip.
-6. Export a complete phone backup and retain it separately before importing into the new garden database. Never clear the phone's IndexedDB or delete the old D1 as part of cutover.
+- Branch HEAD before the latest workflow hardening: `9e88e620b335a739a31b1edcfcb26b4fb6ab7c14`.
+- CI run #670 passed: tests, type checks, production build, and the full migration chain against an isolated local D1.
+- Vercel Preview for that commit reported Ready. This verifies the frontend Preview only, not Cloudflare Worker/D1 runtime.
+- The production Worker workflow was hardened in the next commit to **fail verification** unless `schemaReady`, `appSchemaReady`, and `authSchemaReady` are all true. This prevents a deployment with incomplete schemas from being reported as successful. It does not automatically run migrations.
+- CI must be rechecked after the latest workflow change before any merge decision.
 
-The branch is not production-ready until these external database and runtime checks are complete. The current old `wrangler.toml` binding remains unchanged, and no Cloudflare D1 or Worker operation has been performed by this branch work.
+### Remaining stages — do not skip or reorder
+
+1. **Confirm the new D1 in Cloudflare.** In Storage & databases → D1, open `plantcare-garden-data` and verify its UUID is exactly `4b4c5813-7736-4924-98fa-965912eb6319`. Do not touch `plantcare-db`.
+2. **Verify the new D1 is empty.** Use read-only inspection only. If it contains application tables or user data, stop and report the table list; do not apply migrations.
+3. **Check migration plan.** From the repository root, run `npx wrangler d1 migrations list plantcare-garden-data --remote --config worker/wrangler.toml`. Confirm the target name and UUID in the Wrangler output before proceeding. This is a remote read/list operation; it does not apply migrations.
+4. **Back up the phone garden before any import or cutover.** Export v4 from the phone, keep two copies, and verify `photosIncluded=true`, `photosComplete=true`, plant/photo counts, global notes, and archive size. Do not clear browser data, IndexedDB, or log out.
+5. **Apply migrations to the new D1 only.** Only after steps 1–4 are confirmed, run `npx wrangler d1 migrations apply plantcare-garden-data --remote --config worker/wrangler.toml`. This applies the full chain 0001–0007. Never target the old `plantcare-db`; migration 0002 drops and recreates `plant_photos`.
+6. **Verify the migrated schema.** Run the migration list again and inspect tables, columns, indexes, triggers, and migration ledger. Expected: all migrations 0001–0007 applied and no missing/unsafe schema objects.
+7. **Prepare Worker deployment credentials.** In GitHub → Settings → Environments → `production`, verify Environment secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` exist and the token has only the permissions needed to deploy this Worker. Do not paste tokens into chat or commit them.
+8. **Merge only after gates 1–7.** PR #58 stays draft until new D1 existence, emptiness, migration result, latest CI, and reviewed code are confirmed. User performs the merge; no automatic merge is authorized.
+9. **Deploy Worker manually from GitHub Actions.** After merge, open Actions → Deploy production Cloudflare Worker → Run workflow. First run validation with confirmation disabled if you want a no-deploy check. For actual rollout, select the explicit production confirmation only after migrations and secrets are verified. The workflow checks out `main`, validates, deploys Wrangler config, and calls the live `/api/health`.
+10. **Check live runtime before importing.** Require `workerBuild=account-sync-auth-db-global-notes-v1`, `database=true`, `schemaReady=true`, `appSchemaReady=true`, and `authSchemaReady=true`. Verify existing account login/session still works. If any check fails, stop; do not import and do not clear local data.
+11. **Import from the phone.** On the phone only, sign in with the existing account and import the verified v4 backup. Wait for server-confirmed counts for plants, photos/blobs, and global notes. A local “import complete” message alone is not sufficient.
+12. **Verify desktop and reverse sync.** Sign in on desktop with the same account. Compare plant IDs/counts, watering/fertilizing/misting history, individual and global notes, photo counts, and actual photo opening. Make a controlled test edit on desktop and verify it returns to phone; repeat in the other direction.
+13. **Observe and preserve rollback sources.** Keep the old D1 and original phone data intact. Do not point the app back to the old garden DB automatically if issues arise; first compare confirmed changes and backups read-only. Delete old data only after a separate explicit decision.
+
+### Safety boundaries
+
+- No command should target the old `plantcare-db` for migrations or writes during this cutover.
+- Do not run `0002_photo_blob.sql` against the existing database.
+- Do not deploy before the new app D1 migrations are complete and verified.
+- Do not import until live health and auth are verified.
+- Do not clear IndexedDB, localStorage, photos, or the old D1.
+- No Cloudflare migration or Worker deployment has been executed by this code work.
