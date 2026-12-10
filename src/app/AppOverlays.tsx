@@ -61,7 +61,7 @@ interface AppOverlayProps {
   handleConfirmCustom: (data: CustomPlantSubmitData) => Promise<boolean>;
   handleWater: (plantId: string) => Promise<unknown>;
   resolvePlantDisplay: (plant: UserPlant) => PlantDisplay;
-  syncNow: () => unknown;
+  syncNow: () => Promise<{ ok: boolean; error?: string }>;
   accountMismatch: boolean;
 }
 
@@ -253,12 +253,27 @@ export function AppOverlays(props: AppOverlayProps) {
             setDataSheetOpen(false);
             return { ok: true };
           }}
-          onImport={async (plants, importedSettings, mode, importedGlobalNotes, photos, photosIncluded) => {
-            const result = await garden.importBackup(plants, photos, mode, photosIncluded);
+          onImport={async (plants, importedSettings, mode, importedGlobalNotes, photos, photosComplete) => {
+            const result = await garden.importBackup(plants, photos, mode, photosComplete);
             if (!result.ok) throw new Error(result.error ?? "Не удалось восстановить резервную копию.");
+
             if (importedGlobalNotes) {
-              await globalCareNotes.replaceNotes(importedGlobalNotes, mode);
+              const notesSaved = await globalCareNotes.replaceNotes(importedGlobalNotes, mode);
+              if (!notesSaved) {
+                throw new Error("Растения и фотографии сохранены локально, но не удалось сохранить общие заметки.");
+              }
+              const notesConfirmed = await globalCareNotes.syncCloud();
+              if (!notesConfirmed) {
+                throw new Error("Растения и фотографии сохранены локально, но сервер не подтвердил общие заметки. Повторите синхронизацию позже.");
+              }
             }
+
+            // Wait for server acknowledgement of plant metadata and photo Blob uploads.
+            const cloudSync = await syncNow();
+            if (!cloudSync.ok) {
+              throw new Error("Архив сохранён на этом устройстве, но облако не подтвердило синхронизацию сада: " + (cloudSync.error ?? "неизвестная ошибка") + ". Локальные данные сохранены; повторите синхронизацию позже.");
+            }
+
             if (mode === "replace" && importedSettings) {
               setTab(importedSettings.lastActiveTab);
             }
