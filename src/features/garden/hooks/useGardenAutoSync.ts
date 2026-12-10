@@ -54,7 +54,9 @@ export function useGardenAutoSync({
   refreshFromCloud,
 }: UseGardenAutoSyncOptions) {
   const runningRef = useRef(false);
-  // Shared promise for either an active push or pull. Callers must await the\n  // actual operation and any push queued while a pull was in progress.\n  const activeOperationPromiseRef = useRef<Promise<AutoSyncResult> | null>(null);
+  // Shared promise for either an active push or pull. Callers must await the
+  // actual operation and any push queued while a pull was in progress.
+  const activeOperationPromiseRef = useRef<Promise<AutoSyncResult> | null>(null);
   const pendingRef = useRef(false);
   const needsPushRef = useRef(false);
   const initializedUserRef = useRef<string | null>(null);
@@ -156,7 +158,9 @@ export function useGardenAutoSync({
       return await syncPromise;
     } finally {
       runningRef.current = false;
-      if (activeOperationPromiseRef.current === syncPromise) {\n        activeOperationPromiseRef.current = null;\n      }
+      if (activeOperationPromiseRef.current === syncPromise) {
+        activeOperationPromiseRef.current = null;
+      }
     }
   }, [
     accountMismatch,
