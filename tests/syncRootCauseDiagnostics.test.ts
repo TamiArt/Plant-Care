@@ -191,7 +191,10 @@ test("a populated local garden without an owner marker requires explicit account
   assert.match(hook, /authenticated-account-changed-before-confirmation/);
   assert.match(app, /if \(accountOwnershipNeedsConfirmation\) \{\s*setDataSheetOpen\(true\)/);
   assert.match(overlays, /onConfirmAccountOwnership=\{confirmAccountOwnership\}/);
+  assert.match(overlays, /const preserveLocalData = accountMismatch \|\| accountOwnershipNeedsConfirmation/);
+  assert.match(overlays, /if \(!preserveLocalData\) \{/);
   assert.match(sheet, /Это мой сад — привязать к аккаунту/);
+  assert.match(sheet, /локальный сад и фото останутся на устройстве/);
   assert.match(sheet, /До подтверждения синхронизация заблокирована/);
 });
 
