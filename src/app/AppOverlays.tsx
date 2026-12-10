@@ -235,22 +235,30 @@ export function AppOverlays(props: AppOverlayProps) {
             setAuthSheetOpen(true);
           }}
           onLogout={async () => {
-            if (garden.syncStatus !== "synced") {
+            const preserveLocalData = accountMismatch || accountOwnershipNeedsConfirmation;
+            if (garden.syncStatus !== "synced" && !preserveLocalData) {
               return {
                 ok: false,
-                error: "Синхронизация не подтверждена. Выход очистит растения и фотографии из локального IndexedDB. Резервная копия v5 может сохранить Blob-фотографии, но не заменяет подтверждение синхронизации. Не выходите до восстановления синхронизации.",
+                error: "Синхронизация не подтверждена. Выход сейчас заблокирован, чтобы не потерять несинхронизированные данные. Создайте резервную копию v5 и восстановите синхронизацию.",
               };
             }
             const logoutResult = await auth.logout();
             if (!logoutResult.ok) return logoutResult;
-            const clearResult = await garden.clearGarden();
-            if (!clearResult.ok) {
-              return {
-                ok: false,
-                error: "Вы вышли из аккаунта, но локальные данные не удалось очистить. Перезагрузите приложение и повторите выход.",
-              };
+
+            // When ownership is mismatched or not yet claimed, preserve the
+            // local garden and owner marker so the user can sign into the
+            // correct account. Clearing here would destroy the only copy.
+            if (!preserveLocalData) {
+              const clearResult = await garden.clearGarden();
+              if (!clearResult.ok) {
+                return {
+                  ok: false,
+                  error: "Вы вышли из аккаунта, но локальные данные не удалось очистить. Перезагрузите приложение и повторите выход.",
+                };
+              }
+              await globalCareNotes.clearLocalNotes();
             }
-            await globalCareNotes.clearLocalNotes();
+
             setUserDetail(null);
             setEditTarget(null);
             setDeleteTarget(null);
