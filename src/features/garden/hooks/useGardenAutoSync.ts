@@ -53,6 +53,7 @@ export function useGardenAutoSync({
   refreshFromCloud,
 }: UseGardenAutoSyncOptions) {
   const runningRef = useRef(false);
+  const activeSyncPromiseRef = useRef<Promise<AutoSyncResult> | null>(null);
   const pendingRef = useRef(false);
   const needsPushRef = useRef(false);
   const initializedUserRef = useRef<string | null>(null);
@@ -110,15 +111,19 @@ export function useGardenAutoSync({
       pendingRef.current = true;
       needsPushRef.current = true;
       logGardenSync("orchestrator.push-queued", { reason: "another-sync-is-running" });
-      return { ok: true };
+      // A caller waiting for import confirmation must await the active pass,
+      // including the queued follow-up, rather than receiving a false success.
+      return activeSyncPromiseRef.current ?? {
+        ok: false,
+        error: "Синхронизация уже выполняется; подтверждение результата пока недоступно.",
+      };
     }
 
     runningRef.current = true;
     const startedAt = Date.now();
     logGardenSync("orchestrator.push.started", { trigger: "initial-or-local-change-or-manual" });
-    let result: AutoSyncResult = { ok: true };
-
-    try {
+    const syncPromise = (async (): Promise<AutoSyncResult> => {
+      let result: AutoSyncResult = { ok: true };
       do {
         pendingRef.current = false;
         result = await syncWithCloud();
@@ -143,8 +148,14 @@ export function useGardenAutoSync({
         error: result.error ?? null,
       }, result.ok ? "info" : "error");
       return result;
+    })();
+    activeSyncPromiseRef.current = syncPromise;
+
+    try {
+      return await syncPromise;
     } finally {
       runningRef.current = false;
+      activeSyncPromiseRef.current = null;
     }
   }, [
     accountMismatch,
