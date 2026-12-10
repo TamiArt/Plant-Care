@@ -121,12 +121,13 @@ jobs:
             exit 1
           fi
 
+          npm ci
+
           # Inspect both real production D1 databases read-only BEFORE changing
           # the Worker version or its bindings. A post-deploy health check alone
           # is too late to prevent routing users to an incomplete database.
           CLOUDFLARE_API_TOKEN="$CLOUDFLARE_D1_API_TOKEN" node scripts/verify-production-d1-preflight.mjs
 
-          npm ci
           npx wrangler deploy --dry-run --config worker/wrangler.toml
           npx wrangler deploy --config worker/wrangler.toml
 
