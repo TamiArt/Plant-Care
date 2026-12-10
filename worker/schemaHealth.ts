@@ -25,7 +25,7 @@ export const REQUIRED_AUTH_D1_TABLES = ["user", "session", "account", "verificat
 export const REQUIRED_AUTH_D1_COLUMNS = {
   user: ["id", "name", "email", "emailVerified", "createdAt", "updatedAt"],
   session: ["id", "expiresAt", "token", "createdAt", "updatedAt", "userId"],
-  account: ["id", "accountId", "providerId", "userId", "createdAt", "updatedAt"],
+  account: ["id", "accountId", "providerId", "userId", "password", "createdAt", "updatedAt"],
   verification: ["id", "identifier", "value", "expiresAt", "createdAt", "updatedAt"],
 } as const;
 
