@@ -22,6 +22,13 @@ export const REQUIRED_D1_TABLES = ["app_users", "plants", "plant_photos", "globa
 /** Better Auth tables stay in AUTH_DB; they are not required in the garden DB. */
 export const REQUIRED_AUTH_D1_TABLES = ["user", "session", "account", "verification"] as const;
 
+export const REQUIRED_AUTH_D1_COLUMNS = {
+  user: ["id", "name", "email", "emailVerified", "createdAt", "updatedAt"],
+  session: ["id", "expiresAt", "token", "createdAt", "updatedAt", "userId"],
+  account: ["id", "accountId", "providerId", "userId", "createdAt", "updatedAt"],
+  verification: ["id", "identifier", "value", "expiresAt", "createdAt", "updatedAt"],
+} as const;
+
 export const REQUIRED_D1_TRIGGERS = {
   plants: ["mark_removed_plant_photos"],
 } as const;
@@ -161,16 +168,40 @@ export function findMissingAuthD1Tables(actual: readonly string[]): string[] {
   return REQUIRED_AUTH_D1_TABLES.filter(table => !existing.has(table));
 }
 
-/** Inspect only Better Auth table presence in the dedicated auth database. */
+export function findMissingAuthD1Columns(
+  actual: Record<string, readonly string[]>,
+): string[] {
+  const missing: string[] = [];
+  for (const [table, requiredColumns] of Object.entries(REQUIRED_AUTH_D1_COLUMNS)) {
+    const actualColumns = new Set(actual[table] ?? []);
+    for (const column of requiredColumns) {
+      if (!actualColumns.has(column)) missing.push(`${table}.${column}`);
+    }
+  }
+  return missing;
+}
+
+/** Inspect Better Auth tables and the columns used by the configured email/password session flow. */
 export async function inspectAuthD1Schema(db: D1Database): Promise<{
   ready: boolean;
   missingTables: string[];
+  missingColumns: string[];
 }> {
-  const result = await db.prepare(
+  const tableResult = await db.prepare(
     "SELECT name FROM sqlite_schema WHERE type = 'table'",
   ).all<{ name: string }>();
-  const missingTables = findMissingAuthD1Tables(result.results.map(row => row.name));
-  return { ready: missingTables.length === 0, missingTables };
+  const existingTables = tableResult.results.map(row => row.name);
+  const missingTables = findMissingAuthD1Tables(existingTables);
+  const entries = await Promise.all(Object.keys(REQUIRED_AUTH_D1_COLUMNS).map(async table => {
+    const result = await db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all<{ name: string }>();
+    return [table, result.results.map(column => column.name)] as const;
+  }));
+  const missingColumns = findMissingAuthD1Columns(Object.fromEntries(entries));
+  return {
+    ready: missingTables.length === 0 && missingColumns.length === 0,
+    missingTables,
+    missingColumns,
+  };
 }
 
 export function findMissingD1Columns(
