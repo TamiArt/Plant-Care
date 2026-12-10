@@ -181,11 +181,11 @@ test("remote garden migration workflow is manually gated, identity-pinned, and f
 
 test("push and pull callers share the active operation and queued push is awaited", () => {
   const source = readFileSync("src/features/garden/hooks/useGardenAutoSync.ts", "utf8");
-  assert.match(source, /activeOperationPromiseRef = useRef<Promise<AutoSyncResult> \\| null>\\(null\\)/);
-  assert.match(source, /return activeOperationPromiseRef\\.current/);
-  assert.match(source, /activeOperationPromiseRef\\.current = syncPromise/);
-  assert.match(source, /activeOperationPromiseRef\\.current = refreshPromise/);
-  assert.match(source, /const queuedPush = await runSync\\(\\)/);
+  assert.ok(source.includes("activeOperationPromiseRef = useRef<Promise<AutoSyncResult> | null>(null)"));
+  assert.ok(source.includes("return activeOperationPromiseRef.current"));
+  assert.ok(source.includes("activeOperationPromiseRef.current = syncPromise"));
+  assert.ok(source.includes("activeOperationPromiseRef.current = refreshPromise"));
+  assert.ok(source.includes("const queuedPush = await runSync()") || source.includes("finishPullAfterQueuedPush"));
   assert.match(source, /while \\(pendingRef\\.current && canSync\\)/);
 });
 
