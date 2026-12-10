@@ -58,6 +58,7 @@ import { SystemDiagnosticsCard } from "./SystemDiagnosticsCard";
 
 import {
   createFullBackup,
+  MAX_BACKUP_FILE_BYTES,
   downloadBackup,
   mergeBackupPlants,
   parseBackup,
@@ -339,7 +340,7 @@ export function DataSheet({
   const handleFile = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 100 * 1024 * 1024) {
+    if (file.size > MAX_BACKUP_FILE_BYTES) {
       setStatus("error");
       setErrorMsg("Файл резервной копии превышает безопасный лимит 100 МБ.");
       e.target.value = "";
