@@ -105,7 +105,7 @@ test("auth and Worker responses expose no-store cache policy and deployed build 
   const vercel = JSON.parse(readFileSync("vercel.json", "utf8"));
   assert.match(worker, /X-PlantCare-Worker-Build/);
   assert.match(worker, /private, no-store, no-cache/);
-  assert.match(worker, /auth_handler_failed/);
+  assert.match(worker, /auth_handler_failed/);\n  assert.match(worker, /authMissingColumns: authSchema\\.missingColumns/);
   assert.match(worker, /account-sync-auth-db-global-notes-v1/);
   const apiHeaders = vercel.headers.find((entry: { source: string }) => entry.source === "/api/:path*");
   assert.ok(apiHeaders);
