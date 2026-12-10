@@ -75,10 +75,10 @@ export default function App() {
     useState(false);
 
   useEffect(() => {
-    if (accountOwnershipNeedsConfirmation) {
+    if (accountOwnershipNeedsConfirmation || accountMismatch) {
       setDataSheetOpen(true);
     }
-  }, [accountOwnershipNeedsConfirmation]);
+  }, [accountMismatch, accountOwnershipNeedsConfirmation]);
   const [authSheetOpen, setAuthSheetOpen] =
   useState(false);
   const [authNotice, setAuthNotice] =
