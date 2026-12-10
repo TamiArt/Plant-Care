@@ -90,7 +90,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          result="$(npx wrangler d1 execute plantcare-garden-data --remote --json --config worker/wrangler.toml --command "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name;")"
+          result="$(npx wrangler d1 execute plantcare-garden-data --remote --json --config worker/wrangler.toml --command "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND name <> '_cf_KV' ORDER BY type, name;")"
           printf '%s' "$result" | node -e '
             let input = "";
             process.stdin.setEncoding("utf8");
@@ -104,9 +104,8 @@ jobs:
               const rows = Array.isArray(payload)
                 ? payload.flatMap(item => Array.isArray(item?.results) ? item.results : [])
                 : [];
-              const names = rows.map(row => row.name).filter(name => typeof name === "string").sort();
-              if (names.length !== 1 || names[0] !== "_cf_KV") {
-                console.error("Refusing migration: the new garden D1 is not empty. No migrations were applied. Tables found:", JSON.stringify(names));
+              if (rows.length !== 0) {
+                console.error("Refusing migration: the new garden D1 contains unexpected schema objects. No migrations were applied. Objects found:", JSON.stringify(rows));
                 process.exit(1);
               }
               console.log("Read-only preflight passed: only the Cloudflare system table _cf_KV exists.");
