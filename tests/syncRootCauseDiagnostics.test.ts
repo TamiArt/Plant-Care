@@ -189,7 +189,7 @@ test("a populated local garden without an owner marker requires explicit account
   assert.match(hook, /getAllPlantPhotos\(\)/);
   assert.match(hook, /confirmAccountOwnership/);
   assert.match(hook, /authenticated-account-changed-before-confirmation/);
-  assert.match(app, /if \(accountOwnershipNeedsConfirmation\) \{\s*setDataSheetOpen\(true\)/);
+  assert.match(app, /if \(accountOwnershipNeedsConfirmation \|\| accountMismatch\) \{\s*setDataSheetOpen\(true\)/);
   assert.match(overlays, /onConfirmAccountOwnership=\{confirmAccountOwnership\}/);
   assert.match(overlays, /const preserveLocalData = accountMismatch \|\| accountOwnershipNeedsConfirmation/);
   assert.match(overlays, /if \(!preserveLocalData\) \{/);
