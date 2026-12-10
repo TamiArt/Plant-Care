@@ -83,6 +83,8 @@ export interface DataSheetProps {
   authLoading: boolean;
   authError?: string | null;
   accountMismatch: boolean;
+  accountOwnershipNeedsConfirmation: boolean;
+  onConfirmAccountOwnership: () => Promise<boolean>;
   syncStatus:
     GardenSyncStatus;
   syncError:
@@ -116,6 +118,8 @@ export function DataSheet({
   authLoading,
   authError,
   accountMismatch,
+  accountOwnershipNeedsConfirmation,
+  onConfirmAccountOwnership,
 
   syncStatus,
   syncError,
@@ -137,6 +141,8 @@ export function DataSheet({
 
   const [errorMsg, setErrorMsg] =
     useState("");
+  const [ownershipConfirmationLoading, setOwnershipConfirmationLoading] = useState(false);
+  const [ownershipConfirmationError, setOwnershipConfirmationError] = useState("");
   const [exportLoading, setExportLoading] = useState(false);
   const [importedPhotoCount, setImportedPhotoCount] = useState(0);
   const [photosIncluded, setPhotosIncluded] = useState(true);
@@ -161,6 +167,22 @@ export function DataSheet({
     useState<LocalPhotoStorageDiagnostics | null>(null);
   const [diagnosticCopyStatus, setDiagnosticCopyStatus] =
     useState("");
+
+  const handleConfirmAccountOwnership = async () => {
+    if (ownershipConfirmationLoading) return;
+    setOwnershipConfirmationLoading(true);
+    setOwnershipConfirmationError("");
+    try {
+      const confirmed = await onConfirmAccountOwnership();
+      if (!confirmed) {
+        setOwnershipConfirmationError("Не удалось подтвердить привязку. Данные не отправлялись; проверьте состояние хранилища и повторите попытку.");
+      }
+    } catch (error) {
+      setOwnershipConfirmationError(error instanceof Error ? error.message : "Не удалось подтвердить владельца локального сада.");
+    } finally {
+      setOwnershipConfirmationLoading(false);
+    }
+  };
 
   const handlePhotoDiagnostics = async () => {
     if (photoDiagnosticsLoading || !authUser) return;
@@ -473,6 +495,30 @@ export function DataSheet({
               <X size={16} />
             </button>
           </div>
+
+          {accountOwnershipNeedsConfirmation && (
+            <div role="alert" className="mb-3 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+              <p className="font-semibold">Нужно подтвердить владельца локального сада</p>
+              <p className="mt-1">
+                На этом устройстве уже есть растения или фотографии, но приложение ещё не знает, к какой учётной записи они относятся.
+                До подтверждения синхронизация заблокирована: данные не будут отправлены в облако и не будут удалены.
+              </p>
+              <p className="mt-1">
+                Если это ваш актуальный сад и вы хотите связать его с открытым сейчас аккаунтом, подтвердите действие.
+              </p>
+              <button
+                type="button"
+                onClick={() => { void handleConfirmAccountOwnership(); }}
+                disabled={ownershipConfirmationLoading}
+                className="mt-3 rounded-xl bg-amber-900 px-3 py-2 font-semibold text-white disabled:opacity-60"
+              >
+                {ownershipConfirmationLoading ? "Подтверждаем…" : "Это мой сад — привязать к аккаунту"}
+              </button>
+              {ownershipConfirmationError && (
+                <p className="mt-2 text-red-700">{ownershipConfirmationError}</p>
+              )}
+            </div>
+          )}
 
           {accountMismatch && (
             <div role="alert" className="mb-3 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
