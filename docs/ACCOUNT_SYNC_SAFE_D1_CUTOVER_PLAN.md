@@ -327,7 +327,7 @@ Production health endpoint не удалось независимо прочит
 
 - A current full v5 phone archive must be exported and inspected. No code change can prove the actual phone's IndexedDB contents or recover missing Blobs.
 - The production secret `CLOUDFLARE_D1_API_TOKEN` must be added to the GitHub `production` Environment. The deployment workflow now deliberately blocks without it; do not paste the token into chat or commit it.
-- The Vercel Git deployment connection for this repository is currently not discoverable from the connected Vercel account. GitHub reports a failed Vercel status for the latest branch commit; this is an integration/deployment-check issue, not evidence of a successful or failed application build. Reconnect the Plant-Care repository/project if the Vercel check is required.
+- The latest GitHub Vercel status currently fails with a `build-rate-limit` URL on the Hobby plan. This is a Vercel build quota/platform check, not an application test failure. No paid upgrade was requested. GitHub still reports the PR branch as mergeable; whether the failed Vercel status blocks merge depends on repository branch-protection rules, which this connection cannot inspect.
 - No remote D1 migration, production Worker deployment, phone import, desktop round-trip, or 24–48 hour observation has been performed.
 - The production cutover must still be performed only after the PR is merged and the full phone archive is verified. The old auth D1 and phone IndexedDB remain untouched.
 
