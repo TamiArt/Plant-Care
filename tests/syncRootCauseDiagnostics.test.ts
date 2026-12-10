@@ -163,12 +163,14 @@ test("remote garden migration workflow is manually gated, identity-pinned, and f
 });
 
 
-test("manual sync waits for the active pass and any queued follow-up before resolving", () => {
+test("push and pull callers share the active operation and queued push is awaited", () => {
   const source = readFileSync("src/features/garden/hooks/useGardenAutoSync.ts", "utf8");
-  assert.match(source, /activeSyncPromiseRef = useRef<Promise<AutoSyncResult> \| null>\(null\)/);
-  assert.match(source, /return activeSyncPromiseRef\.current/);
-  assert.match(source, /activeSyncPromiseRef\.current = syncPromise/);
-  assert.match(source, /while \(pendingRef\.current && canSync\)/);
+  assert.match(source, /activeOperationPromiseRef = useRef<Promise<AutoSyncResult> \\| null>\\(null\\)/);
+  assert.match(source, /return activeOperationPromiseRef\\.current/);
+  assert.match(source, /activeOperationPromiseRef\\.current = syncPromise/);
+  assert.match(source, /activeOperationPromiseRef\\.current = refreshPromise/);
+  assert.match(source, /const queuedPush = await runSync\\(\\)/);
+  assert.match(source, /while \\(pendingRef\\.current && canSync\\)/);
 });
 
 test("backup import is not reported complete until plants, photo Blobs, and global notes are cloud-confirmed", () => {
