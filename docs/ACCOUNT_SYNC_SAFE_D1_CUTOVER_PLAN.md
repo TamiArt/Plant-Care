@@ -27,7 +27,7 @@
 2. Vercel проксирует `/api/*` в Cloudflare Worker `plantcare-api.plantcare-tami.workers.dev`.
 3. Worker извлекает пользователя из серверной сессии. Записи растений и фотографий привязываются к `user.id`.
 4. Растения хранятся локально в IndexedDB (`plants`, `photos`, `meta`) и в D1. Клиент выполняет первичную синхронизацию после проверки аккаунта, отправляет локальные изменения, обновляет данные при возврате во вкладку и периодически получает серверный snapshot раз в 60 секунд.
-5. Экспорт v4 умеет включать растения, все локальные Blob-фотографии, watering snapshots и общие заметки. Экспорт завершается ошибкой, если у активного растения отсутствует локальный Blob для фото-ссылки.
+5. Экспорт v5 включает растения, все записи локальной галереи и бинарные Blob-фотографии (включая неиспользуемые записи), watering snapshots и общие заметки с tombstones. Base64 разбивается на небольшие JSON-чанки; это улучшает читаемость файла, но не сжимает его. Импорт поддерживает форматы v1–v5. Экспорт завершается ошибкой, если у активного растения отсутствует локальный Blob для фото-ссылки.
 6. Импорт файла восстанавливает растения и Blob в локальную IndexedDB. Он повышает `updatedAt` импортированных растений, поэтому локальный импорт учитывается как изменение и может инициировать sync.
 7. Ветка предыдущего аудита уже слита в main. PR #57 закрыт как merged. CI Run #613 завершился success: `npm ci`, `npm run check` и проверка полной цепочки миграций на изолированной локальной D1 прошли.
 
@@ -40,7 +40,7 @@
 5. **Worker отдельно от Vercel.** Production Worker деплоится отдельным ручным workflow. Успешный frontend build или merge не доказывает, что production Worker и production D1 готовы.
 6. **Метаданные растений и Blob-фотографии синхронизируются разными запросами.** Сбой фото может произойти после записи метаданных в D1. Клиент сейчас превращает это в общую ошибку полного sync. Нужны раздельный учёт подтверждения метаданных и фото, безопасное повторение незавершённых фото-операций и видимый частичный статус.
 7. **Текущая стратегия растений — timestamp/LWW плюс объединение истории ухода и фото tombstones.** Её нельзя менять без тестов конкурентного редактирования с двух устройств.
-8. **Экспорт v4 создаёт JSON с base64 для Blob.** Импорт ограничен 100 МБ. Фактический размер пользовательского архива и наличие всех локальных фото должны быть проверены до переключения базы.
+8. **Экспорт v5 создаёт JSON с base64-данными Blob, разбитыми на чанки по 120 символов; это улучшает читаемость файла, но не сжимает его. Импорт ограничен 100 МБ.** Импорт ограничен 100 МБ. Фактический размер пользовательского архива и наличие всех локальных фото должны быть проверены до переключения базы.
 
 ### Что пока НЕ подтверждено
 
@@ -71,11 +71,11 @@ Production health endpoint не удалось независимо прочит
 
 ### Этап A — зафиксировать исходные данные и сделать экспорт
 
-1. На телефоне, где находится актуальный сад, выполнить полный экспорт v4.
+1. На телефоне, где находится актуальный сад, выполнить полный экспорт v5 (или v4 из предыдущей production-версии, если в нём подтверждены все Blob).
 2. Не выходить из аккаунта, не очищать данные сайта/PWA, не удалять IndexedDB и не переустанавливать PWA.
 3. Сохранить файл в двух независимых местах.
 4. Проверить файл до миграции:
-   - `app = plantcare`, `version = 4`;
+   - `app = plantcare`, `version = 5` (v1–v4 остаются совместимыми для импорта);
    - `photosIncluded = true`, `photosComplete = true`;
    - число активных растений совпадает с телефоном;
    - число фото и суммарный размер Blob зафиксированы;
@@ -200,7 +200,7 @@ Production health endpoint не удалось независимо прочит
 - The production Worker workflow was hardened in the next commit to **fail verification** unless `schemaReady`, `appSchemaReady`, and `authSchemaReady` are all true. This prevents a deployment with incomplete schemas from being reported as successful. It does not automatically run migrations.
 - CI must be rechecked after the latest workflow change before any merge decision.
 - User confirmed that `plantcare-garden-data` is the intended new D1. The repository UUID matches the supplied ID; database emptiness and remote migration state still require a read-only check.
-- User confirmed that GitHub Environment secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are not yet configured. Production Worker deployment is therefore blocked until they are added.
+- User subsequently reported creating GitHub Environment secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for Worker deployment. Their values are never stored in the repository or chat. The new remote D1 migration workflow requires a separate `CLOUDFLARE_D1_API_TOKEN` with D1 Edit permission; the Workers Editor token is not assumed to grant D1 write access.
 
 ### Remaining stages — do not skip or reorder
 
@@ -226,3 +226,41 @@ Production health endpoint не удалось независимо прочит
 - Do not import until live health and auth are verified.
 - Do not clear IndexedDB, localStorage, photos, or the old D1.
 - No Cloudflare migration or Worker deployment has been executed by this code work.
+
+---
+
+## Implementation status — 2026-12-10 (stages 5–7 preparation)
+
+### Backup implementation audited in the current branch
+
+- `src/features/backup/backup.ts` sets `BACKUP_VERSION = 5`.
+- The export UI reads all plant records with `getAllPlantRecords()` and all photo records with `getAllPlantPhotos()` before calling `createFullBackup`; it also passes global notes.
+- Export validates every active plant photo reference against a local photo record with the matching plant ID, rejects duplicate/empty photo IDs and invalid/missing Blob values, and serializes every local photo record, including unreferenced records that may be needed for recovery.
+- The backup stores watering snapshots and global notes including deletion tombstones. Base64 photo data is split into 120-character JSON chunks; this is not compression and does not reduce the actual archive size.
+- The parser validates base64 syntax and decoded byte length, rejects duplicate photo IDs and missing active-plant photo references, restores actual Blob objects, and accepts legacy versions v1–v4.
+- The import UI rejects files larger than 100 MiB. The actual user's exported archive has not yet been received or inspected; archive completeness and size therefore remain a user-data acceptance gate, not a completed fact.
+
+### Production D1 migration workflow added
+
+- Added `.github/workflows/migrate-production-garden-d1.yml`.
+- It runs only by manual dispatch from `main`; the remote migration job requires the explicit `confirm_remote_migrations` checkbox.
+- It first reruns tests, type checks, production build, and the complete migration chain against isolated local D1.
+- Before any remote write, it verifies the exact Wrangler binding names and UUIDs, then runs a read-only table inspection. It refuses to continue unless the new garden database contains only the Cloudflare system table `_cf_KV`.
+- It applies migrations only to `plantcare-garden-data`, then verifies the full eight-file migration ledger (both `0004` migrations included) and required garden tables.
+- The workflow requires `CLOUDFLARE_D1_API_TOKEN` with D1 Edit permission plus `CLOUDFLARE_ACCOUNT_ID`. This is deliberately separate from the Worker deployment token. No remote migration has been run.
+
+### Production preparation status
+
+- The Worker deployment remains a separate manual workflow with its own explicit production confirmation. It deploys the Worker only after validation and fails health verification unless both database schemas and the full app migration ledger are ready.
+- The Worker workflow requires `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; the user reported these were added to the GitHub `production` Environment.
+- The new D1 migration workflow still needs the separate `CLOUDFLARE_D1_API_TOKEN` secret before it can perform remote migrations.
+- PR #58 has not been merged. No production D1 migration, Worker deployment, phone import, old-D1 write, or IndexedDB clearing has been performed.
+
+### Remaining acceptance gates
+
+1. Inspect the actual phone backup file and verify version, active plant count, photo count, total photo bytes, `photosIncluded`, `photosComplete`, watering snapshots, global notes, and size ≤100 MiB. Keep two copies. If the file is absent/incomplete/too large, stop before remote migration.
+2. After the latest CI succeeds and the PR is reviewed, the user decides whether to merge PR #58.
+3. Add the separate D1-scoped `CLOUDFLARE_D1_API_TOKEN` secret; do not broaden or reuse the Workers Editor token unless its permissions are independently verified.
+4. Run the manual D1 migration workflow only after the backup is verified and the checkbox is explicitly confirmed.
+5. Verify the remote migration workflow succeeded; then manually deploy the production Worker and require the live health checks to pass.
+6. Only after live health and existing-account login are verified may the phone archive be imported.
