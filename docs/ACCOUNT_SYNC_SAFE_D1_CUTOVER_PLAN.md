@@ -238,7 +238,7 @@ Production health endpoint не удалось независимо прочит
 - Export validates every active plant photo reference against a local photo record with the matching plant ID, rejects duplicate/empty photo IDs and invalid/missing Blob values, and serializes every local photo record, including unreferenced records that may be needed for recovery.
 - The backup stores watering snapshots and global notes including deletion tombstones. Base64 photo data is split into 120-character JSON chunks; this is not compression and does not reduce the actual archive size.
 - The parser validates base64 syntax and decoded byte length, rejects duplicate photo IDs and missing active-plant photo references, restores actual Blob objects, and accepts legacy versions v1–v4.
-- The import UI rejects files larger than 100 MiB. The actual user's exported archive has not yet been received or inspected; archive completeness and size therefore remain a user-data acceptance gate, not a completed fact.
+- Export and import now share the same strict 100 MiB limit: an archive too large for import is rejected before download. The current main-branch v4 export also reads all local plant records and photo rows. The actual user's exported archive has not yet been received or inspected; archive completeness and size therefore remain a user-data acceptance gate, not a completed fact.
 
 ### Production D1 migration workflow added
 
