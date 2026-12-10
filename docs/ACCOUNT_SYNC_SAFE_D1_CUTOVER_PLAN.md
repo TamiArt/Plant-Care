@@ -273,3 +273,32 @@ Production health endpoint не удалось независимо прочит
 - CI push #738 and PR #739: success; 260/260 tests passed; frontend and Worker type checks passed; production build passed; migrations 0001–0007 applied and listed against isolated local garden D1.
 - Vercel Preview for the current head: success.
 - The PR has not been merged. No production migration, Worker deployment, or phone import has been performed.
+
+---
+
+## Implementation status — 2026-12-10 (stages 8–11 code-side hardening)
+
+- Backup import now waits for explicit account-scoped global-note cloud confirmation and for `syncNow()` to finish the full garden sync before the UI reports import success. Garden sync includes the second metadata confirmation, photo membership verification, photo Blob upload, and local binary integrity checks.
+- If cloud confirmation fails, the import reports an error while retaining the successfully restored local IndexedDB data; it does not clear the phone's local data.
+- `useGardenAutoSync` now returns the active sync promise to concurrent callers and waits for any queued follow-up pass. This prevents a caller from receiving a premature `{ ok: true }` while a queued upload is still pending.
+- Global notes expose a boolean result from `syncCloud()` so backup import can distinguish server confirmation from a local-only save.
+- CI push run #752 on commit `5589b1d273a3f55810909b1a0c2bb483100185fd` passed: 262 tests passed, 0 failed; frontend and Worker type checks passed; production build passed; the full migration chain was checked against isolated local garden D1 (`No migrations to apply`).
+- Vercel Preview for the same commit succeeded.
+
+### Physical cutover and two-device acceptance — still not executed
+
+- No actual phone backup file has been supplied in this conversation, so its completeness, plant/photo counts, byte totals, watering snapshots, and global-note contents have not been verified.
+- PR #58 has not been merged. The new production D1 has not been migrated remotely, and the production Worker has not been deployed.
+- No data has been imported into the new production D1. No desktop login or live phone↔desktop round-trip has been performed.
+- These are external acceptance gates, not code tasks that can safely be marked complete from CI or Preview. They require the verified phone archive and the user's explicit production rollout decision.
+
+### Remaining real-world sequence
+
+1. Obtain and inspect the actual full phone backup (v5 preferred; v4 only if proven complete), keep two copies, and verify all counts/flags/size.
+2. Confirm `CLOUDFLARE_D1_API_TOKEN` with D1 Edit is present in GitHub Environment `production`.
+3. User reviews and merges PR #58; this branch is not auto-merged.
+4. From `main`, manually run `Migrate production garden D1` with the explicit confirmation checkbox. Verify the run and all migration checks succeed.
+5. Manually run `Deploy production Cloudflare Worker` with the explicit production confirmation. Verify live `/api/health`, existing account login, and the expected Worker build before importing.
+6. On the phone, import the verified archive while signed in to the existing account. The UI now waits for server confirmation of garden/photo and global-note sync; if it fails, local restored data remains intact.
+7. On desktop, sign in to the same account and verify plant IDs/counts, all care histories, notes/tombstones, and opening actual photos. Then perform one desktop edit and one phone edit and confirm both directions.
+8. Observe sync for at least 24–48 hours. Keep the old D1 and original phone IndexedDB unchanged throughout; do not perform rollback by simply switching DB bindings.
