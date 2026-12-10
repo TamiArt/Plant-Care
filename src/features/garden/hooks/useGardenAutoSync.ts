@@ -252,6 +252,7 @@ export function useGardenAutoSync({
       initialSyncStartedForUserRef.current = null;
       needsPushRef.current = false;
       setAccountMismatch(false);
+      setAccountOwnershipNeedsConfirmation(false);
       setReadyUserId(null);
       pendingRef.current = false;
       previousChangeVersionRef.current = localChangeVersion;
@@ -271,6 +272,7 @@ export function useGardenAutoSync({
     setInitialSyncReady(false);
     setReadyUserId(null);
     setAccountMismatch(false);
+    setAccountOwnershipNeedsConfirmation(false);
     needsPushRef.current = false;
     initializedUserRef.current = userId;
     verifiedAccountOwnerUserRef.current = null;
