@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getSeasonLabel } from "../features/care";
 import { useGlobalCareNotes } from "./components/GlobalNotesScreen";
 import { getInitialTab, type Tab } from "./navigation";
@@ -32,6 +32,8 @@ export default function App() {
     syncNow,
     initialSyncReady,
     accountMismatch,
+    accountOwnershipNeedsConfirmation,
+    confirmAccountOwnership,
   } = useGardenAutoSync({
     userId:
       auth.user?.id ??
@@ -71,6 +73,12 @@ export default function App() {
     useState<UserPlant | null>(null);
   const [dataSheetOpen, setDataSheetOpen] =
     useState(false);
+
+  useEffect(() => {
+    if (accountOwnershipNeedsConfirmation) {
+      setDataSheetOpen(true);
+    }
+  }, [accountOwnershipNeedsConfirmation]);
   const [authSheetOpen, setAuthSheetOpen] =
   useState(false);
   const [authNotice, setAuthNotice] =
@@ -284,6 +292,8 @@ export default function App() {
         resolvePlantDisplay={resolvePlantDisplay}
         syncNow={syncNow}
         accountMismatch={accountMismatch}
+        accountOwnershipNeedsConfirmation={accountOwnershipNeedsConfirmation}
+        confirmAccountOwnership={confirmAccountOwnership}
       />
     </div>
   );
