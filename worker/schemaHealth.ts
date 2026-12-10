@@ -133,6 +133,24 @@ export function findLikelyD1Migrations(
   return [...new Set(keys.flatMap(key => MIGRATION_HINTS[key] ?? []))].sort();
 }
 
+export function isD1SchemaReady(input: {
+  missingTables: readonly string[];
+  missingColumns: readonly string[];
+  missingTriggers: readonly string[];
+  unsafeTriggers: readonly string[];
+  migrationLedgerAvailable: boolean;
+  pendingMigrations: readonly string[];
+  migrationLedgerConflicts: readonly string[];
+}): boolean {
+  return input.missingTables.length === 0 &&
+    input.missingColumns.length === 0 &&
+    input.missingTriggers.length === 0 &&
+    input.unsafeTriggers.length === 0 &&
+    input.migrationLedgerAvailable &&
+    input.pendingMigrations.length === 0 &&
+    input.migrationLedgerConflicts.length === 0;
+}
+
 export function findMissingD1Tables(actual: readonly string[]): string[] {
   const existing = new Set(actual);
   return REQUIRED_D1_TABLES.filter(table => !existing.has(table));
@@ -259,7 +277,7 @@ export async function inspectD1Schema(db: D1Database): Promise<{
   );
 
   return {
-    ready: missingTables.length === 0 && missingColumns.length === 0 && missingTriggers.length === 0 && unsafeTriggers.length === 0,
+    ready: isD1SchemaReady({ missingTables, missingColumns, missingTriggers, unsafeTriggers, migrationLedgerAvailable, pendingMigrations, migrationLedgerConflicts }),
     missingTables: [...missingTables],
     missingColumns,
     missingTriggers,
