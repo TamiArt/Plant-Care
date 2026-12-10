@@ -42,6 +42,11 @@ jobs:
       - name: Run tests, type checks, and production build
         run: npm run check
 
+      - name: Validate the complete migration chain against isolated local garden D1
+        run: |
+          npx wrangler d1 migrations apply plantcare-garden-data --local --config worker/wrangler.toml
+          npx wrangler d1 migrations list plantcare-garden-data --local --config worker/wrangler.toml
+
   deploy:
     name: Deploy production Worker
     needs: validate
@@ -134,16 +139,23 @@ jobs:
                 }));
                 process.exit(1);
               }
-              if (result.schemaReady !== true || result.appSchemaReady !== true || result.authSchemaReady !== true) {
-                console.error("Production Worker deployed, but the production D1 schema is incomplete. Treat this rollout as FAILED; do not import data or enable user sync.");
+              if (result.schemaReady !== true || result.appSchemaReady !== true || result.authSchemaReady !== true ||
+                  result.migrationLedgerAvailable !== true ||
+                  !Array.isArray(result.pendingMigrations) || result.pendingMigrations.length !== 0 ||
+                  !Array.isArray(result.migrationLedgerConflicts) || result.migrationLedgerConflicts.length !== 0 ||
+                  result.migrationExecutionBlocked !== false) {
+                console.error("Production Worker deployed, but one or both D1 schemas or the app migration ledger are incomplete. Treat this rollout as FAILED; do not import data or enable user sync.");
                 console.error(JSON.stringify({
                   appSchemaReady: result.appSchemaReady,
                   authSchemaReady: result.authSchemaReady,
+                  authMissingTables: result.authMissingTables,
                   missingTables: result.missingTables,
                   missingColumns: result.missingColumns,
                   missingTriggers: result.missingTriggers,
                   unsafeTriggers: result.unsafeTriggers,
-                  authMissingTables: result.authMissingTables,
+                  migrationLedgerAvailable: result.migrationLedgerAvailable,
+                  pendingMigrations: result.pendingMigrations,
+                  migrationLedgerConflicts: result.migrationLedgerConflicts,
                   migrationExecutionBlocked: result.migrationExecutionBlocked
                 }));
                 process.exit(1);
