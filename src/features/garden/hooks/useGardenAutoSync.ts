@@ -217,9 +217,7 @@ export function useGardenAutoSync({
         }
       } finally {
         runningRef.current = false;
-        if (activeOperationPromiseRef.current === refreshPromise) {
-          activeOperationPromiseRef.current = null;
-        }
+        activeOperationPromiseRef.current = null;
       }
 
       // A local mutation/import may have arrived during the pull. Do not let
