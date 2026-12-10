@@ -233,7 +233,7 @@ export function AppOverlays(props: AppOverlayProps) {
             if (garden.syncStatus !== "synced") {
               return {
                 ok: false,
-                error: "Синхронизация не подтверждена. Выход очистит растения и фотографии из локального IndexedDB. Не выходите до восстановления синхронизации. JSON-резервная копия не включает бинарные фотографии.",
+                error: "Синхронизация не подтверждена. Выход очистит растения и фотографии из локального IndexedDB. Не выходите до восстановления синхронизации или создания и проверки полной резервной копии v5 с photosComplete=true.",
               };
             }
             const logoutResult = await auth.logout();
