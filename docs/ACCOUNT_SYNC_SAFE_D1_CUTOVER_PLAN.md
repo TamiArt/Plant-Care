@@ -334,3 +334,11 @@ Production health endpoint не удалось независимо прочит
 ### Current acceptance rule
 
 The branch is ready for merge only after the latest CI run passes. Merge readiness does not mean production cutover is complete. After merge, production migration/deployment and real-device acceptance remain separate gated operations.
+
+
+### Additional ownership-safety correction
+
+- A populated local IndexedDB without an owner marker is no longer silently assigned to whichever account happens to sign in first. Sync stays blocked and the app opens the account/data sheet with an explicit “Это мой сад — привязать к аккаунту” confirmation.
+- An empty local installation may still claim the signed-in account automatically.
+- If the local garden is unclaimed or belongs to another account, logout preserves local plants, photos, global notes, and the ownership marker so the user can sign into the correct account. Normal logout after a confirmed sync continues to clear the local copy.
+- The ownership confirmation is rejected if the authenticated account changes while the confirmation is being processed.
