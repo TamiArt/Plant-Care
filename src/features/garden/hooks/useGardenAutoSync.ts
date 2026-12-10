@@ -7,6 +7,8 @@ import {
 } from "react";
 
 import {
+  getAllPlantPhotos,
+  getAllPlantRecords,
   getMetaValue,
   setMetaValue,
 } from "../repository/gardenRepository";
@@ -64,7 +66,7 @@ export function useGardenAutoSync({
   const initialSyncStartedForUserRef = useRef<string | null>(null);
   const lastRefreshAttemptAtRef = useRef(0);
   const [readyUserId, setReadyUserId] = useState<string | null>(null);
-  const [accountMismatch, setAccountMismatch] = useState(false);
+  const [accountMismatch, setAccountMismatch] = useState(false);\n  const [accountOwnershipNeedsConfirmation, setAccountOwnershipNeedsConfirmation] = useState(false);
   const previousChangeVersionRef = useRef(localChangeVersion);
   const [initialSyncReady, setInitialSyncReady] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -287,12 +289,32 @@ export function useGardenAutoSync({
         if (active && typeof owner === "string" && owner !== userId) {
           logGardenSync("account.ownership-mismatch", { action: "sync-blocked-to-protect-local-data" }, "error");
           setAccountMismatch(true);
+          setAccountOwnershipNeedsConfirmation(false);
           setInitialSyncReady(false);
           setReadyUserId(null);
           return;
         }
 
         if (active && owner !== userId) {
+          // A missing marker does not prove that a populated local garden
+          // belongs to the currently signed-in account. Require an explicit
+          // user confirmation before associating existing local data.
+          const [localPlants, localPhotos] = await Promise.all([
+            getAllPlantRecords(),
+            getAllPlantPhotos(),
+          ]);
+          if (localPlants.length > 0 || localPhotos.length > 0) {
+            logGardenSync("account.ownership-confirmation-required", {
+              localPlantCount: localPlants.length,
+              localPhotoCount: localPhotos.length,
+            }, "warn");
+            if (active) {
+              setAccountOwnershipNeedsConfirmation(true);
+              setInitialSyncReady(false);
+              setReadyUserId(null);
+            }
+            return;
+          }
           await setMetaValue(ACCOUNT_OWNER_META_KEY, userId);
         }
       } catch (error) {
@@ -456,11 +478,49 @@ export function useGardenAutoSync({
     userId,
   ]);
 
+  const confirmAccountOwnership = useCallback(async (): Promise<boolean> => {
+    if (!userId || authLoading || gardenLoading || !accountOwnershipNeedsConfirmation) {
+      return false;
+    }
+    try {
+      const owner = await getMetaValue<unknown>(ACCOUNT_OWNER_META_KEY);
+      if (owner === userId) {
+        verifiedAccountOwnerUserRef.current = userId;
+      } else if (owner === undefined || owner === null) {
+        await setMetaValue(ACCOUNT_OWNER_META_KEY, userId);
+        verifiedAccountOwnerUserRef.current = userId;
+      } else {
+        logGardenSync("account.ownership-confirmation-rejected", {
+          reason: "owner-marker-changed-before-confirmation",
+        }, "error");
+        setAccountMismatch(true);
+        setAccountOwnershipNeedsConfirmation(false);
+        return false;
+      }
+
+      logGardenSync("account.ownership-confirmed-by-user", {
+        localGardenClaimed: true,
+      });
+      setAccountMismatch(false);
+      setAccountOwnershipNeedsConfirmation(false);
+      setReadyUserId(userId);
+      setInitialSyncReady(true);
+      return true;
+    } catch (error) {
+      logGardenSync("account.ownership-confirmation-failed", {
+        error: error instanceof Error ? error.message : "IndexedDB write failed",
+      }, "error");
+      return false;
+    }
+  }, [accountOwnershipNeedsConfirmation, authLoading, gardenLoading, userId]);
+
   return {
     syncNow: runSync,
     refreshNow: runRefresh,
     initialSyncReady,
     lastSyncedAt,
     accountMismatch,
+    accountOwnershipNeedsConfirmation,
+    confirmAccountOwnership,
   };
 }
