@@ -119,7 +119,8 @@ test("Worker independently blocks plant and photo writes when the D1 schema is i
   assert.match(source, /async function requireReadyD1Schema/);
   assert.match(source, /code: "schema_migration_required"/);
   assert.match(source, /diagnosticStage: "sync-schema-guard"/);
-  assert.match(source, /const schemaBlock = await requireReadyD1Schema\(request, env\)/g);
+  const guardedRoutes = source.match(/const schemaBlock = await requireReadyD1Schema\(request, env\)/g) ?? [];
+  assert.equal(guardedRoutes.length, 4, "photo, global-note, plant GET and plant POST routes must all enforce the server-side schema guard");
   assert.match(source, /account-sync-auth-db-global-notes-v1/);
 });
 
