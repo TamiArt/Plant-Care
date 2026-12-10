@@ -84,8 +84,8 @@ export function useGlobalCareNotes(
     setError(null);
   }, [userId]);
 
-  const syncCloud = useCallback(async () => {
-    if (!userId || !accountReady || accountMismatch) return;
+  const syncCloud = useCallback(async (): Promise<boolean> => {
+    if (!userId || !accountReady || accountMismatch) return false;
     try {
       const [localValue, remote] = await Promise.all([
         getMetaValue<unknown>(storageKey),
@@ -98,8 +98,10 @@ export function useGlobalCareNotes(
       await setMetaValue(storageKey, finalNotes);
       setNotes(finalNotes);
       setError(null);
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Не удалось синхронизировать общие заметки.");
+      return false;
     }
   }, [accountMismatch, accountReady, storageKey, userId]);
 
