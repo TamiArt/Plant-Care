@@ -13,6 +13,13 @@ export const BACKUP_VERSION =
   5 as const;
 
 const PHOTO_BASE64_CHUNK_SIZE = 120;
+export const MAX_BACKUP_FILE_BYTES = 100 * 1024 * 1024;
+
+export function validateBackupFileSize(byteLength: number): void {
+  if (!Number.isFinite(byteLength) || byteLength < 0 || byteLength > MAX_BACKUP_FILE_BYTES) {
+    throw new Error("Резервная копия превышает безопасный лимит 100 МБ и не сможет быть импортирована приложением.");
+  }
+}
 
 export type BackupTab =
   | "home"
@@ -600,6 +607,7 @@ export function downloadBackup(
         "application/json;charset=utf-8",
     },
   );
+  validateBackupFileSize(blob.size);
   const url =
     URL.createObjectURL(blob);
   const link =
