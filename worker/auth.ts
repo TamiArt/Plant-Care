@@ -16,6 +16,10 @@ export interface AuthEnv {
     string;
 }
 
+export function getAuthDatabase(env: Pick<AuthEnv, "DB" | "AUTH_DB">): D1Database {
+  return env.AUTH_DB ?? env.DB;
+}
+
 export function createAuth(
   env: AuthEnv,
 ) {
@@ -24,7 +28,7 @@ export function createAuth(
       "PlantCare",
 
     database:
-      env.AUTH_DB ?? env.DB,
+      getAuthDatabase(env),
 
     secret:
       env.BETTER_AUTH_SECRET,
