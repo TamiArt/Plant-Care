@@ -179,6 +179,22 @@ test("remote garden migration workflow is manually gated, identity-pinned, and f
 });
 
 
+test("a populated local garden without an owner marker requires explicit account confirmation", () => {
+  const hook = readFileSync("src/features/garden/hooks/useGardenAutoSync.ts", "utf8");
+  const app = readFileSync("src/app/App.tsx", "utf8");
+  const overlays = readFileSync("src/app/AppOverlays.tsx", "utf8");
+  const sheet = readFileSync("src/features/backup/components/DataSheet.tsx", "utf8");
+  assert.match(hook, /account\.ownership-confirmation-required/);
+  assert.match(hook, /getAllPlantRecords\(\)/);
+  assert.match(hook, /getAllPlantPhotos\(\)/);
+  assert.match(hook, /confirmAccountOwnership/);
+  assert.match(hook, /authenticated-account-changed-before-confirmation/);
+  assert.match(app, /if \(accountOwnershipNeedsConfirmation\) \{\s*setDataSheetOpen\(true\)/);
+  assert.match(overlays, /onConfirmAccountOwnership=\{confirmAccountOwnership\}/);
+  assert.match(sheet, /Это мой сад — привязать к аккаунту/);
+  assert.match(sheet, /До подтверждения синхронизация заблокирована/);
+});
+
 test("push and pull callers share the active operation and queued push is awaited", () => {
   const source = readFileSync("src/features/garden/hooks/useGardenAutoSync.ts", "utf8");
   assert.ok(source.includes("activeOperationPromiseRef = useRef<Promise<AutoSyncResult> | null>(null)"));
