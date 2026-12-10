@@ -335,6 +335,24 @@ export async function createFullBackup(
     seenPhotoIds.add(photo.id);
   }
 
+  // Estimate the final JSON size before materializing Base64 copies of every
+  // Blob. Base64 plus chunk/JSON overhead can be substantially larger than
+  // the binary data and otherwise exhaust mobile browser memory before the
+  // final 100 MiB download guard runs.
+  const encoder = new TextEncoder();
+  const metadataBytes = encoder.encode(JSON.stringify({ plants, settings, globalNotes })).byteLength;
+  const estimatedPhotoBytes = photos.reduce((total, photo) => {
+    const base64Bytes = 4 * Math.ceil(photo.blob.size / 3);
+    const chunkOverhead = 3 * Math.ceil(base64Bytes / PHOTO_BASE64_CHUNK_SIZE);
+    const photoMetadataBytes = encoder.encode(JSON.stringify({
+      id: photo.id, plantId: photo.plantId, mimeType: photo.mimeType,
+      width: photo.width, height: photo.height, createdAt: photo.createdAt,
+      byteLength: photo.blob.size,
+    })).byteLength;
+    return total + base64Bytes + chunkOverhead + photoMetadataBytes + 8;
+  }, 0);
+  validateBackupFileSize(metadataBytes + estimatedPhotoBytes + 4096);
+
   // Read independent IndexedDB Blobs concurrently instead of serially.
   const exportedPhotos = await Promise.all(photos.map(async photo => ({
     id: photo.id,
@@ -481,6 +499,14 @@ export function parseBackup(
   const activePlants = (plants as UserPlant[]).filter(plant => plant.deletedAt === null);
   const plantIds = new Set((plants as UserPlant[]).map(plant => plant.id));
   const referencesByPlant = new Map(activePlants.map(plant => [plant.id, new Set(getPlantPhotoIds(plant))]));
+  const photoReferenceOwners = new Map<string, Set<string>>();
+  for (const plant of activePlants) {
+    for (const photoId of getPlantPhotoIds(plant)) {
+      const owners = photoReferenceOwners.get(photoId) ?? new Set<string>();
+      owners.add(plant.id);
+      photoReferenceOwners.set(photoId, owners);
+    }
+  }
   const seenPhotoIds = new Set<string>();
   const photos: BackupPhoto[] = [];
   if (photosIncluded) {
@@ -497,7 +523,14 @@ export function parseBackup(
         typeof photoBase64 !== "string" ||
         typeof item.id !== "string" || !item.id ||
         typeof item.plantId !== "string" || !item.plantId ||
-        (version === 3 && (!plantIds.has(item.plantId) || !referencesByPlant.get(item.plantId)?.has(item.id))) ||
+        (version >= 3 && (
+          !plantIds.has(item.plantId) ||
+          (version === 3 && !referencesByPlant.get(item.plantId)?.has(item.id)) ||
+          (photoReferenceOwners.has(item.id) && (
+            photoReferenceOwners.get(item.id)?.size !== 1 ||
+            !photoReferenceOwners.get(item.id)?.has(item.plantId)
+          ))
+        )) ||
         typeof item.mimeType !== "string" || !item.mimeType ||
         typeof item.width !== "number" || !Number.isFinite(item.width) || item.width < 0 ||
         typeof item.height !== "number" || !Number.isFinite(item.height) || item.height < 0 ||
