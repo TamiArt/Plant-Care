@@ -487,6 +487,12 @@ export function useGardenAutoSync({
     }
     try {
       const owner = await getMetaValue<unknown>(ACCOUNT_OWNER_META_KEY);
+      if (initializedUserRef.current !== userId) {
+        logGardenSync("account.ownership-confirmation-rejected", {
+          reason: "authenticated-account-changed-before-confirmation",
+        }, "warn");
+        return false;
+      }
       if (owner === userId) {
         verifiedAccountOwnerUserRef.current = userId;
       } else if (owner === undefined || owner === null) {
