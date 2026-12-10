@@ -42,6 +42,11 @@ jobs:
       - name: Run tests, type checks, and production build
         run: npm run check
 
+      - name: Validate the complete migration chain against isolated local garden D1
+        run: |
+          npx wrangler d1 migrations apply plantcare-garden-data --local --config worker/wrangler.toml
+          npx wrangler d1 migrations list plantcare-garden-data --local --config worker/wrangler.toml
+
   deploy:
     name: Deploy production Worker
     needs: validate
@@ -75,6 +80,8 @@ jobs:
       - name: Guard, deploy, and verify production Worker
         id: rollout
         if: ${{ always() }}
+        env:
+          CLOUDFLARE_D1_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -109,8 +116,18 @@ jobs:
             echo "Required action: add CLOUDFLARE_ACCOUNT_ID to the production Environment secrets, then rerun this workflow."
             exit 1
           fi
+          if [[ -z "${CLOUDFLARE_D1_API_TOKEN:-}" ]]; then
+            echo "::error title=Missing Cloudflare D1 secret::Add CLOUDFLARE_D1_API_TOKEN with read access to both production D1 databases (D1 Edit is sufficient) before deployment."
+            exit 1
+          fi
 
           npm ci
+
+          # Inspect both real production D1 databases read-only BEFORE changing
+          # the Worker version or its bindings. A post-deploy health check alone
+          # is too late to prevent routing users to an incomplete database.
+          CLOUDFLARE_API_TOKEN="$CLOUDFLARE_D1_API_TOKEN" node scripts/verify-production-d1-preflight.mjs
+
           npx wrangler deploy --dry-run --config worker/wrangler.toml
           npx wrangler deploy --config worker/wrangler.toml
 
@@ -125,27 +142,38 @@ jobs:
                 console.error("Health endpoint returned invalid JSON");
                 process.exit(1);
               }
-              if (result.ok !== true || result.database !== true || result.workerBuild !== "phone-sync-partial-diagnostics-v6") {
+              if (result.ok !== true || result.database !== true || result.workerBuild !== "account-sync-auth-db-global-notes-v1") {
                 console.error("Production Worker deployment verification failed:", JSON.stringify({
                   ok: result.ok,
                   database: result.database,
                   workerBuild: result.workerBuild,
-                  expectedWorkerBuild: "phone-sync-partial-diagnostics-v6"
+                  expectedWorkerBuild: "account-sync-auth-db-global-notes-v1"
                 }));
                 process.exit(1);
               }
-              if (result.schemaReady !== true) {
-                console.warn("Worker deployed, but D1 schema is still incomplete. Server-side sync guard remains active; plant/photo sync will stay blocked until a separately approved D1 repair.");
-                console.warn(JSON.stringify({
+              if (result.schemaReady !== true || result.appSchemaReady !== true || result.authSchemaReady !== true ||
+                  result.migrationLedgerAvailable !== true ||
+                  !Array.isArray(result.pendingMigrations) || result.pendingMigrations.length !== 0 ||
+                  !Array.isArray(result.migrationLedgerConflicts) || result.migrationLedgerConflicts.length !== 0 ||
+                  result.migrationExecutionBlocked !== false) {
+                console.error("Production Worker deployed, but one or both D1 schemas or the app migration ledger are incomplete. Treat this rollout as FAILED; do not import data or enable user sync.");
+                console.error(JSON.stringify({
+                  appSchemaReady: result.appSchemaReady,
+                  authSchemaReady: result.authSchemaReady,
+                  authMissingTables: result.authMissingTables,
+                  authMissingColumns: result.authMissingColumns,
                   missingTables: result.missingTables,
                   missingColumns: result.missingColumns,
                   missingTriggers: result.missingTriggers,
                   unsafeTriggers: result.unsafeTriggers,
+                  migrationLedgerAvailable: result.migrationLedgerAvailable,
+                  pendingMigrations: result.pendingMigrations,
+                  migrationLedgerConflicts: result.migrationLedgerConflicts,
                   migrationExecutionBlocked: result.migrationExecutionBlocked
                 }));
-              } else {
-                console.log("Production Worker and D1 schema health check passed.");
+                process.exit(1);
               }
+              console.log("Production Worker and both D1 schemas passed the health check.");
             });
           '
 

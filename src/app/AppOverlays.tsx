@@ -61,8 +61,10 @@ interface AppOverlayProps {
   handleConfirmCustom: (data: CustomPlantSubmitData) => Promise<boolean>;
   handleWater: (plantId: string) => Promise<unknown>;
   resolvePlantDisplay: (plant: UserPlant) => PlantDisplay;
-  syncNow: () => unknown;
+  syncNow: () => Promise<{ ok: boolean; error?: string }>;
   accountMismatch: boolean;
+  accountOwnershipNeedsConfirmation: boolean;
+  confirmAccountOwnership: () => Promise<boolean>;
 }
 
 export function AppOverlays(props: AppOverlayProps) {
@@ -76,6 +78,7 @@ export function AppOverlays(props: AppOverlayProps) {
     aiOpen, setAiOpen, aiContext, setAiContext,
     requireAuthForAdd, handleConfirmAdd, handleConfirmCustom,
     handleWater, resolvePlantDisplay, syncNow, accountMismatch,
+    accountOwnershipNeedsConfirmation, confirmAccountOwnership,
   } = props;
 
   return (
@@ -220,6 +223,8 @@ export function AppOverlays(props: AppOverlayProps) {
           authLoading={auth.isLoading}
           authError={auth.error}
           accountMismatch={accountMismatch}
+          accountOwnershipNeedsConfirmation={accountOwnershipNeedsConfirmation}
+          onConfirmAccountOwnership={confirmAccountOwnership}
           syncStatus={garden.syncStatus}
           syncError={garden.syncError}
           lastSyncedAt={garden.lastSyncedAt}
@@ -230,22 +235,30 @@ export function AppOverlays(props: AppOverlayProps) {
             setAuthSheetOpen(true);
           }}
           onLogout={async () => {
-            if (garden.syncStatus !== "synced") {
+            const preserveLocalData = accountMismatch || accountOwnershipNeedsConfirmation;
+            if (garden.syncStatus !== "synced" && !preserveLocalData) {
               return {
                 ok: false,
-                error: "Синхронизация не подтверждена. Выход очистит растения и фотографии из локального IndexedDB. Не выходите до восстановления синхронизации. JSON-резервная копия не включает бинарные фотографии.",
+                error: "Синхронизация не подтверждена. Выход сейчас заблокирован, чтобы не потерять несинхронизированные данные. Создайте резервную копию v5 и восстановите синхронизацию.",
               };
             }
             const logoutResult = await auth.logout();
             if (!logoutResult.ok) return logoutResult;
-            const clearResult = await garden.clearGarden();
-            if (!clearResult.ok) {
-              return {
-                ok: false,
-                error: "Вы вышли из аккаунта, но локальные данные не удалось очистить. Перезагрузите приложение и повторите выход.",
-              };
+
+            // When ownership is mismatched or not yet claimed, preserve the
+            // local garden and owner marker so the user can sign into the
+            // correct account. Clearing here would destroy the only copy.
+            if (!preserveLocalData) {
+              const clearResult = await garden.clearGarden();
+              if (!clearResult.ok) {
+                return {
+                  ok: false,
+                  error: "Вы вышли из аккаунта, но локальные данные не удалось очистить. Перезагрузите приложение и повторите выход.",
+                };
+              }
+              await globalCareNotes.clearLocalNotes();
             }
-            await globalCareNotes.replaceNotes([], "replace");
+
             setUserDetail(null);
             setEditTarget(null);
             setDeleteTarget(null);
@@ -253,12 +266,27 @@ export function AppOverlays(props: AppOverlayProps) {
             setDataSheetOpen(false);
             return { ok: true };
           }}
-          onImport={async (plants, importedSettings, mode, importedGlobalNotes, photos, photosIncluded) => {
-            const result = await garden.importBackup(plants, photos, mode, photosIncluded);
+          onImport={async (plants, importedSettings, mode, importedGlobalNotes, photos, photosComplete) => {
+            const result = await garden.importBackup(plants, photos, mode, photosComplete);
             if (!result.ok) throw new Error(result.error ?? "Не удалось восстановить резервную копию.");
+
             if (importedGlobalNotes) {
-              await globalCareNotes.replaceNotes(importedGlobalNotes, mode);
+              const notesSaved = await globalCareNotes.replaceNotes(importedGlobalNotes, mode);
+              if (!notesSaved) {
+                throw new Error("Растения и фотографии сохранены локально, но не удалось сохранить общие заметки.");
+              }
+              const notesConfirmed = await globalCareNotes.syncCloud();
+              if (!notesConfirmed) {
+                throw new Error("Растения и фотографии сохранены локально, но сервер не подтвердил общие заметки. Повторите синхронизацию позже.");
+              }
             }
+
+            // Wait for server acknowledgement of plant metadata and photo Blob uploads.
+            const cloudSync = await syncNow();
+            if (!cloudSync.ok) {
+              throw new Error("Архив сохранён на этом устройстве, но облако не подтвердило синхронизацию сада: " + (cloudSync.error ?? "неизвестная ошибка") + ". Локальные данные сохранены; повторите синхронизацию позже.");
+            }
+
             if (mode === "replace" && importedSettings) {
               setTab(importedSettings.lastActiveTab);
             }

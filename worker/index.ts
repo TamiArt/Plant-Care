@@ -14,14 +14,15 @@ import {
   handlePutPhoto,
 } from "./photos/photoRoutes";
 import { handleGetPhotoSyncDiagnostics } from "./photos/photoDiagnostics";
-import { inspectD1Schema } from "./schemaHealth";
+import { handleGetGlobalNotes, handleSyncGlobalNotes } from "./globalNotes";
+import { inspectAuthD1Schema, inspectD1Schema } from "./schemaHealth";
 
 export interface Env extends AuthEnv {
   APP_ENV: string;
 }
 
 // Bump this marker when a production Worker change needs runtime verification.
-const WORKER_BUILD = "phone-sync-partial-diagnostics-v6";
+const WORKER_BUILD = "account-sync-auth-db-global-notes-v1";
 
 function json(
   data: unknown,
@@ -171,14 +172,19 @@ async function requireReadyD1Schema(
   env: Env,
 ): Promise<Response | null> {
   try {
-    const schema = await inspectD1Schema(env.DB);
-    if (schema.ready) return null;
+    const [schema, authSchema] = await Promise.all([
+      inspectD1Schema(env.DB),
+      inspectAuthD1Schema(env.AUTH_DB ?? env.DB),
+    ]);
+    if (schema.ready && authSchema.ready) return null;
     return withCors(json({
       error: "Облачная база PlantCare не готова к операциям синхронизации. Данные не изменялись.",
       code: "schema_migration_required",
       diagnosticStage: "sync-schema-guard",
       workerBuild: WORKER_BUILD,
       missingTables: schema.missingTables,
+      authMissingTables: authSchema.missingTables,
+      authMissingColumns: authSchema.missingColumns,
       missingColumns: schema.missingColumns,
       missingTriggers: schema.missingTriggers,
       unsafeTriggers: schema.unsafeTriggers,
@@ -258,11 +264,18 @@ export default {
       try {
         await env.DB.prepare("SELECT 1").first();
         healthStage = "schema-inspection";
-        const schema = await inspectD1Schema(env.DB);
+        const [schema, authSchema] = await Promise.all([
+          inspectD1Schema(env.DB),
+          inspectAuthD1Schema(env.AUTH_DB ?? env.DB),
+        ]);
         return withCors(json({
           ok: true,
           database: true,
-          schemaReady: schema.ready,
+          schemaReady: schema.ready && authSchema.ready,
+          appSchemaReady: schema.ready,
+          authSchemaReady: authSchema.ready,
+          authMissingTables: authSchema.missingTables,
+          authMissingColumns: authSchema.missingColumns,
           missingTables: schema.missingTables,
           missingColumns: schema.missingColumns,
           missingTriggers: schema.missingTriggers,
@@ -277,7 +290,7 @@ export default {
           migrationLedgerConflicts: schema.migrationLedgerConflicts,
           migrationExecutionBlocked: schema.migrationExecutionBlocked,
           workerBuild: WORKER_BUILD,
-          capabilities: ["sync-plants-get", "sync-plants-post", "photo-diagnostics", "photo-binary"],
+          capabilities: ["sync-plants-get", "sync-plants-post", "sync-global-notes-get", "sync-global-notes-post", "photo-diagnostics", "photo-binary"],
           timestamp: new Date().toISOString(),
         }, { headers: { "Cache-Control": "no-store" } }), request);
       } catch (error) {
@@ -467,6 +480,32 @@ export default {
           }, { status: 500, headers: { "Cache-Control": "private, no-store" } }),
           request,
         );
+      }
+    }
+
+    /*
+     * Account-scoped global care notes, including deletion tombstones.
+     */
+    if (
+      url.pathname === "/api/sync/global-notes" &&
+      (request.method === "GET" || request.method === "POST")
+    ) {
+      const schemaBlock = await requireReadyD1Schema(request, env);
+      if (schemaBlock) return schemaBlock;
+      try {
+        const response = request.method === "GET"
+          ? await handleGetGlobalNotes(request, env)
+          : await handleSyncGlobalNotes(request, env);
+        return withCors(response, request);
+      } catch (error) {
+        console.error("Global notes sync failed:", {
+          method: request.method,
+          errorName: error instanceof Error ? error.name : "UnknownError",
+        });
+        return withCors(json({
+          error: "Не удалось синхронизировать общие заметки.",
+          code: "global_notes_sync_failed",
+        }, { status: 500, headers: { "Cache-Control": "private, no-store" } }), request);
       }
     }
 

@@ -3,13 +3,21 @@ import {
 } from "better-auth";
 
 export interface AuthEnv {
+  /** Application data database. */
   DB: D1Database;
+
+  /** Existing Better Auth database. Falls back to DB for legacy deployments. */
+  AUTH_DB?: D1Database;
 
   BETTER_AUTH_SECRET:
     string;
 
   APP_ORIGIN:
     string;
+}
+
+export function getAuthDatabase(env: Pick<AuthEnv, "DB" | "AUTH_DB">): D1Database {
+  return env.AUTH_DB ?? env.DB;
 }
 
 export function createAuth(
@@ -20,7 +28,7 @@ export function createAuth(
       "PlantCare",
 
     database:
-      env.DB,
+      getAuthDatabase(env),
 
     secret:
       env.BETTER_AUTH_SECRET,

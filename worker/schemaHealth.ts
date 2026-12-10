@@ -12,9 +12,22 @@ export const REQUIRED_D1_COLUMNS = {
     "id", "user_id", "plant_id", "photo_blob", "mime_type", "width",
     "height", "byte_size", "created_at", "updated_at", "deleted_at",
   ],
+  global_care_notes: [
+    "id", "user_id", "date", "content", "created_at", "updated_at", "deleted_at",
+  ],
 } as const;
 
-export const REQUIRED_D1_TABLES = ["app_users", "plants", "plant_photos", "user", "session", "account", "verification"] as const;
+export const REQUIRED_D1_TABLES = ["app_users", "plants", "plant_photos", "global_care_notes"] as const;
+
+/** Better Auth tables stay in AUTH_DB; they are not required in the garden DB. */
+export const REQUIRED_AUTH_D1_TABLES = ["user", "session", "account", "verification"] as const;
+
+export const REQUIRED_AUTH_D1_COLUMNS = {
+  user: ["id", "name", "email", "emailVerified", "createdAt", "updatedAt"],
+  session: ["id", "expiresAt", "token", "createdAt", "updatedAt", "userId"],
+  account: ["id", "accountId", "providerId", "userId", "password", "createdAt", "updatedAt"],
+  verification: ["id", "identifier", "value", "expiresAt", "createdAt", "updatedAt"],
+} as const;
 
 export const REQUIRED_D1_TRIGGERS = {
   plants: ["mark_removed_plant_photos"],
@@ -32,9 +45,11 @@ export const EXPECTED_D1_MIGRATIONS = [
   "0004_photo_deletion_tombstones.sql",
   "0005_preserve_deleted_photo_tombstones.sql",
   "0006_photo_deletion_timestamp.sql",
+  "0007_global_care_notes.sql",
 ] as const;
 
 export const MIGRATION_HINTS: Record<string, string[]> = {
+  "global_care_notes": ["0007_global_care_notes.sql"],
   "plants.photo_ids": ["0003_photo_gallery.sql"],
   "plants.deleted_photo_ids": ["0004_photo_deletion_tombstones.sql"],
   "plants.misting_enabled": ["0004_care_preferences.sql"],
@@ -125,9 +140,68 @@ export function findLikelyD1Migrations(
   return [...new Set(keys.flatMap(key => MIGRATION_HINTS[key] ?? []))].sort();
 }
 
+export function isD1SchemaReady(input: {
+  missingTables: readonly string[];
+  missingColumns: readonly string[];
+  missingTriggers: readonly string[];
+  unsafeTriggers: readonly string[];
+  migrationLedgerAvailable: boolean;
+  pendingMigrations: readonly string[];
+  migrationLedgerConflicts: readonly string[];
+}): boolean {
+  return input.missingTables.length === 0 &&
+    input.missingColumns.length === 0 &&
+    input.missingTriggers.length === 0 &&
+    input.unsafeTriggers.length === 0 &&
+    input.migrationLedgerAvailable &&
+    input.pendingMigrations.length === 0 &&
+    input.migrationLedgerConflicts.length === 0;
+}
+
 export function findMissingD1Tables(actual: readonly string[]): string[] {
   const existing = new Set(actual);
   return REQUIRED_D1_TABLES.filter(table => !existing.has(table));
+}
+
+export function findMissingAuthD1Tables(actual: readonly string[]): string[] {
+  const existing = new Set(actual);
+  return REQUIRED_AUTH_D1_TABLES.filter(table => !existing.has(table));
+}
+
+export function findMissingAuthD1Columns(
+  actual: Record<string, readonly string[]>,
+): string[] {
+  const missing: string[] = [];
+  for (const [table, requiredColumns] of Object.entries(REQUIRED_AUTH_D1_COLUMNS)) {
+    const actualColumns = new Set(actual[table] ?? []);
+    for (const column of requiredColumns) {
+      if (!actualColumns.has(column)) missing.push(`${table}.${column}`);
+    }
+  }
+  return missing;
+}
+
+/** Inspect Better Auth tables and the columns used by the configured email/password session flow. */
+export async function inspectAuthD1Schema(db: D1Database): Promise<{
+  ready: boolean;
+  missingTables: string[];
+  missingColumns: string[];
+}> {
+  const tableResult = await db.prepare(
+    "SELECT name FROM sqlite_schema WHERE type = 'table'",
+  ).all<{ name: string }>();
+  const existingTables = tableResult.results.map(row => row.name);
+  const missingTables = findMissingAuthD1Tables(existingTables);
+  const entries = await Promise.all(Object.keys(REQUIRED_AUTH_D1_COLUMNS).map(async table => {
+    const result = await db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all<{ name: string }>();
+    return [table, result.results.map(column => column.name)] as const;
+  }));
+  const missingColumns = findMissingAuthD1Columns(Object.fromEntries(entries));
+  return {
+    ready: missingTables.length === 0 && missingColumns.length === 0,
+    missingTables,
+    missingColumns,
+  };
 }
 
 export function findMissingD1Columns(
@@ -209,7 +283,7 @@ export async function inspectD1Schema(db: D1Database): Promise<{
   }
 
   const likelyMigrations = findLikelyD1Migrations(
-    missingColumns,
+    [...missingTables, ...missingColumns],
     missingTriggers,
     unsafeTriggers,
   );
@@ -234,7 +308,7 @@ export async function inspectD1Schema(db: D1Database): Promise<{
   );
 
   return {
-    ready: missingTables.length === 0 && missingColumns.length === 0 && missingTriggers.length === 0 && unsafeTriggers.length === 0,
+    ready: isD1SchemaReady({ missingTables, missingColumns, missingTriggers, unsafeTriggers, migrationLedgerAvailable, pendingMigrations, migrationLedgerConflicts }),
     missingTables: [...missingTables],
     missingColumns,
     missingTriggers,

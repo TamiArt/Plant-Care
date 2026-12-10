@@ -6,7 +6,11 @@ import {
   findLikelyD1Migrations,
   findMigrationLedgerConflicts,
   findMissingD1Columns,
+  isD1SchemaReady,
   findMissingD1Tables,
+  findMissingAuthD1Tables,
+  findMissingAuthD1Columns,
+  REQUIRED_AUTH_D1_COLUMNS,
   findPendingD1Migrations,
   normalizeMigrationName,
   REQUIRED_D1_COLUMNS,
@@ -55,13 +59,33 @@ test("requires the tombstone trigger and rejects legacy hard-delete triggers", (
 });
 
 
-test("detects missing application and Better Auth tables without reading user rows", () => {
+test("garden database validation does not require Better Auth tables", () => {
   assert.deepEqual(findMissingD1Tables(["user", "session"]), [
-    "app_users", "plants", "plant_photos", "account", "verification",
+    "app_users", "plants", "plant_photos", "global_care_notes",
   ]);
-  assert.deepEqual(findMissingD1Tables([
-    "app_users", "plants", "plant_photos", "user", "session", "account", "verification",
+  assert.deepEqual(findMissingD1Tables(["app_users", "plants", "plant_photos", "global_care_notes"]), []);
+});
+
+test("Better Auth schema is checked independently in the auth database", () => {
+  assert.deepEqual(findMissingAuthD1Tables(["user", "session"]), [
+    "account", "verification",
+  ]);
+  assert.deepEqual(findMissingAuthD1Tables([
+    "user", "session", "account", "verification",
   ]), []);
+});
+
+test("Better Auth auth database requires the columns used by login, sessions, and accounts", () => {
+  const complete = Object.fromEntries(
+    Object.entries(REQUIRED_AUTH_D1_COLUMNS).map(([table, columns]) => [table, [...columns]]),
+  );
+  assert.deepEqual(findMissingAuthD1Columns(complete), []);
+  const incomplete = {
+    ...complete,
+    session: complete.session.filter(column => column !== "token"),
+    account: complete.account.filter(column => column !== "password"),
+  };
+  assert.deepEqual(findMissingAuthD1Columns(incomplete), ["session.token", "account.password"]);
 });
 
 
@@ -79,6 +103,12 @@ test("maps missing production schema elements to the existing migration files", 
   ]);
 });
 
+test("maps a missing global notes table to its additive migration", () => {
+  assert.deepEqual(findLikelyD1Migrations(["global_care_notes"], [], []), [
+    "0007_global_care_notes.sql",
+  ]);
+});
+
 test("reads migration names with or without the SQL extension", () => {
   assert.equal(normalizeMigrationName("0003_photo_gallery"), "0003_photo_gallery.sql");
   assert.deepEqual(findPendingD1Migrations([
@@ -90,6 +120,7 @@ test("reads migration names with or without the SQL extension", () => {
     "0004_photo_deletion_tombstones.sql",
     "0005_preserve_deleted_photo_tombstones.sql",
     "0006_photo_deletion_timestamp.sql",
+    "0007_global_care_notes.sql",
   ]);
 });
 
@@ -151,4 +182,23 @@ test("blocks migration execution for pending destructive 0002 or a detected ledg
 test("blocks migration execution when the migration ledger cannot be read", () => {
   assert.equal(shouldBlockMigrationExecution([], [], false), true);
   assert.equal(shouldBlockMigrationExecution([], [], true), false);
+});
+
+
+test("schema readiness requires complete physical schema and a fully applied migration ledger", () => {
+  const base = {
+    missingTables: [],
+    missingColumns: [],
+    missingTriggers: [],
+    unsafeTriggers: [],
+    migrationLedgerAvailable: true,
+    pendingMigrations: [],
+    migrationLedgerConflicts: [],
+  };
+  assert.equal(isD1SchemaReady(base), true);
+  assert.equal(isD1SchemaReady({ ...base, migrationLedgerAvailable: false }), false);
+  assert.equal(isD1SchemaReady({ ...base, pendingMigrations: ["0007_global_care_notes.sql"] }), false);
+  assert.equal(isD1SchemaReady({ ...base, migrationLedgerConflicts: ["ledger mismatch"] }), false);
+  assert.equal(isD1SchemaReady({ ...base, missingColumns: ["plants.photo_ids"] }), false);
+  assert.equal(isD1SchemaReady({ ...base, unsafeTriggers: ["cleanup_removed_plant_photos"] }), false);
 });

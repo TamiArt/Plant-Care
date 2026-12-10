@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getSeasonLabel } from "../features/care";
 import { useGlobalCareNotes } from "./components/GlobalNotesScreen";
 import { getInitialTab, type Tab } from "./navigation";
@@ -27,12 +27,13 @@ import { AppPwaStatus } from "./AppPwaStatus";
 import { resolvePlantDisplay, resolvePlantPresentation } from "./plantPresentation";
 export default function App() {
   const garden = useGarden();
-  const globalCareNotes = useGlobalCareNotes();
   const auth = useAuth();
   const {
     syncNow,
     initialSyncReady,
     accountMismatch,
+    accountOwnershipNeedsConfirmation,
+    confirmAccountOwnership,
   } = useGardenAutoSync({
     userId:
       auth.user?.id ??
@@ -48,6 +49,11 @@ export default function App() {
     refreshFromCloud:
       garden.refreshFromCloud,
   });
+  const globalCareNotes = useGlobalCareNotes(
+    auth.user?.id ?? null,
+    initialSyncReady,
+    accountMismatch,
+  );
   const [tab, setTab] = useState<Tab>(() =>
     getInitialTab(window.location.search)
   );
@@ -67,6 +73,12 @@ export default function App() {
     useState<UserPlant | null>(null);
   const [dataSheetOpen, setDataSheetOpen] =
     useState(false);
+
+  useEffect(() => {
+    if (accountOwnershipNeedsConfirmation || accountMismatch) {
+      setDataSheetOpen(true);
+    }
+  }, [accountMismatch, accountOwnershipNeedsConfirmation]);
   const [authSheetOpen, setAuthSheetOpen] =
   useState(false);
   const [authNotice, setAuthNotice] =
@@ -280,6 +292,8 @@ export default function App() {
         resolvePlantDisplay={resolvePlantDisplay}
         syncNow={syncNow}
         accountMismatch={accountMismatch}
+        accountOwnershipNeedsConfirmation={accountOwnershipNeedsConfirmation}
+        confirmAccountOwnership={confirmAccountOwnership}
       />
     </div>
   );

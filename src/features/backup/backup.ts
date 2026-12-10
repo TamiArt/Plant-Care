@@ -10,7 +10,16 @@ import type {
 } from "../garden/types";
 
 export const BACKUP_VERSION =
-  4 as const;
+  5 as const;
+
+const PHOTO_BASE64_CHUNK_SIZE = 120;
+export const MAX_BACKUP_FILE_BYTES = 100 * 1024 * 1024;
+
+export function validateBackupFileSize(byteLength: number): void {
+  if (!Number.isFinite(byteLength) || byteLength < 0 || byteLength > MAX_BACKUP_FILE_BYTES) {
+    throw new Error("Резервная копия превышает безопасный лимит 100 МБ и не сможет быть импортирована приложением.");
+  }
+}
 
 export type BackupTab =
   | "home"
@@ -35,6 +44,7 @@ export interface BackupGlobalNote {
   content: string;
   createdAt: string;
   updatedAt: string;
+  deletedAt?: string | null;
 }
 
 export interface BackupPhoto {
@@ -325,6 +335,39 @@ export async function createFullBackup(
     seenPhotoIds.add(photo.id);
   }
 
+  // Estimate the final JSON size before materializing Base64 copies of every
+  // Blob. Base64 plus chunk/JSON overhead can be substantially larger than
+  // the binary data and otherwise exhaust mobile browser memory before the
+  // final 100 MiB download guard runs.
+  const encoder = new TextEncoder();
+  const estimatedAt = new Date().toISOString();
+  const metadataBytes = encoder.encode(JSON.stringify({
+    app: "plantcare",
+    version: BACKUP_VERSION,
+    exportedAt: estimatedAt,
+    settings: normalizeSettings(settings),
+    plants,
+    photos: [],
+    photosIncluded: true,
+    photosComplete: true,
+    wateringSnapshots: createWateringSnapshots(plants, estimatedAt),
+    globalNotes,
+  }, null, 2)).byteLength;
+  const estimatedPhotoBytes = photos.reduce((total, photo) => {
+    const base64Bytes = 4 * Math.ceil(photo.blob.size / 3);
+    const chunkCount = Math.ceil(base64Bytes / PHOTO_BASE64_CHUNK_SIZE);
+    // Each pretty-printed JSON chunk also costs quotes, comma/newline and
+    // indentation; budget conservatively before allocating the Base64 strings.
+    const chunkOverhead = 12 * chunkCount + 16;
+    const photoMetadataBytes = encoder.encode(JSON.stringify({
+      id: photo.id, plantId: photo.plantId, mimeType: photo.mimeType,
+      width: photo.width, height: photo.height, createdAt: photo.createdAt,
+      byteLength: photo.blob.size,
+    }, null, 2)).byteLength;
+    return total + base64Bytes + chunkOverhead + photoMetadataBytes + 32;
+  }, 0);
+  validateBackupFileSize(metadataBytes + estimatedPhotoBytes + 4096);
+
   // Read independent IndexedDB Blobs concurrently instead of serially.
   const exportedPhotos = await Promise.all(photos.map(async photo => ({
     id: photo.id,
@@ -428,6 +471,7 @@ export function parseBackup(
     version !== 1 &&
     version !== 2 &&
     version !== 3 &&
+    version !== 4 &&
     version !== BACKUP_VERSION
   ) {
     return {
@@ -463,39 +507,62 @@ export function parseBackup(
     };
   }
 
-  const photosIncluded = (version === 3 || version === BACKUP_VERSION) && Array.isArray(raw.photos);
-  if ((version === 3 || version === BACKUP_VERSION) && !photosIncluded) {
-    return { backup: null, error: "Полная резервная копия v3 не содержит списка фотографий." };
+  const photosIncluded = (version === 3 || version === 4 || version === BACKUP_VERSION) && Array.isArray(raw.photos);
+  if ((version === 3 || version === 4 || version === BACKUP_VERSION) && !photosIncluded) {
+    return { backup: null, error: "Полная резервная копия не содержит списка фотографий." };
   }
   const activePlants = (plants as UserPlant[]).filter(plant => plant.deletedAt === null);
   const plantIds = new Set((plants as UserPlant[]).map(plant => plant.id));
   const referencesByPlant = new Map(activePlants.map(plant => [plant.id, new Set(getPlantPhotoIds(plant))]));
+  const photoReferenceOwners = new Map<string, Set<string>>();
+  for (const plant of activePlants) {
+    for (const photoId of getPlantPhotoIds(plant)) {
+      const owners = photoReferenceOwners.get(photoId) ?? new Set<string>();
+      owners.add(plant.id);
+      photoReferenceOwners.set(photoId, owners);
+    }
+  }
   const seenPhotoIds = new Set<string>();
   const photos: BackupPhoto[] = [];
   if (photosIncluded) {
     for (const item of raw.photos as unknown[]) {
+      if (!isRecord(item)) {
+        return { backup: null, error: "В резервной копии обнаружена повреждённая фотография или неверная связь с растением." };
+      }
+      const photoBase64 = version >= 5 && Array.isArray(item.dataBase64Chunks)
+        ? item.dataBase64Chunks.every((chunk): chunk is string => typeof chunk === "string")
+          ? item.dataBase64Chunks.join("")
+          : null
+        : item.dataBase64;
       if (
-        !isRecord(item) ||
+        typeof photoBase64 !== "string" ||
         typeof item.id !== "string" || !item.id ||
         typeof item.plantId !== "string" || !item.plantId ||
-        (version === 3 && (!plantIds.has(item.plantId) || !referencesByPlant.get(item.plantId)?.has(item.id))) ||
+        (version >= 3 && (
+          !plantIds.has(item.plantId) ||
+          (version === 3 && !referencesByPlant.get(item.plantId)?.has(item.id)) ||
+          (photoReferenceOwners.has(item.id) && (
+            photoReferenceOwners.get(item.id)?.size !== 1 ||
+            !photoReferenceOwners.get(item.id)?.has(item.plantId)
+          ))
+        )) ||
         typeof item.mimeType !== "string" || !item.mimeType ||
         typeof item.width !== "number" || !Number.isFinite(item.width) || item.width < 0 ||
         typeof item.height !== "number" || !Number.isFinite(item.height) || item.height < 0 ||
         typeof item.createdAt !== "string" || !Number.isFinite(Date.parse(item.createdAt)) ||
         typeof item.byteLength !== "number" || !Number.isInteger(item.byteLength) || item.byteLength <= 0 ||
-        typeof item.dataBase64 !== "string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(item.dataBase64) ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(photoBase64) ||
         seenPhotoIds.has(item.id)
       ) {
         return { backup: null, error: "В резервной копии обнаружена повреждённая фотография или неверная связь с растением." };
       }
-      const padding = item.dataBase64.endsWith("==") ? 2 : item.dataBase64.endsWith("=") ? 1 : 0;
-      const decodedLength = (item.dataBase64.length / 4) * 3 - padding;
+      const padding = photoBase64.endsWith("==") ? 2 : photoBase64.endsWith("=") ? 1 : 0;
+      const decodedLength = (photoBase64.length / 4) * 3 - padding;
       if (decodedLength !== item.byteLength) {
         return { backup: null, error: "Размер фотографии " + item.id + " не соответствует её данным." };
       }
       seenPhotoIds.add(item.id);
-      photos.push(item as unknown as BackupPhoto);
+      photos.push({ ...item, dataBase64: photoBase64 } as unknown as BackupPhoto);
     }
   }
 
@@ -517,7 +584,7 @@ export function parseBackup(
     plants: plants as UserPlant[],
     photos,
     photosIncluded,
-    photosComplete: version === BACKUP_VERSION && raw.photosComplete === true,
+    photosComplete: (version === 4 || version === BACKUP_VERSION) && raw.photosComplete === true,
     wateringSnapshots: Array.isArray(raw.wateringSnapshots)
       ? raw.wateringSnapshots.filter((item): item is WateringBackupSnapshot =>
           isRecord(item) &&
@@ -539,7 +606,9 @@ export function parseBackup(
             /^\d{4}-\d{2}-\d{2}$/.test(item.date) &&
             typeof item.content === "string" &&
             typeof item.createdAt === "string" &&
-            typeof item.updatedAt === "string",
+            typeof item.updatedAt === "string" &&
+            (item.deletedAt === undefined || item.deletedAt === null ||
+              (typeof item.deletedAt === "string" && Number.isFinite(Date.parse(item.deletedAt)))),
           ),
         }
       : {}),
@@ -558,8 +627,18 @@ export function parseBackup(
 export function serializeBackup(
   backup: PlantCareBackup,
 ): string {
+  const readableBackup = {
+    ...backup,
+    // Store photo payloads as short JSON string chunks so editors can navigate
+    // the backup without a single multi-megabyte line per image.
+    photos: backup.photos.map(({ dataBase64, ...photo }) => ({
+      ...photo,
+      dataBase64Chunks: dataBase64.match(new RegExp(`.{1,${PHOTO_BASE64_CHUNK_SIZE}}`, "g")) ?? [],
+    })),
+  };
+
   return JSON.stringify(
-    backup,
+    readableBackup,
     null,
     2,
   );
@@ -568,15 +647,15 @@ export function serializeBackup(
 export function downloadBackup(
   backup: PlantCareBackup,
 ): void {
-  // Compact JSON avoids the CPU and file-size overhead of pretty-printing
-  // large Base64 photo payloads on mobile browsers.
+  // Photo payloads are chunked into separate JSON array entries by serializeBackup.
   const blob = new Blob(
-    [JSON.stringify(backup)],
+    [serializeBackup(backup)],
     {
       type:
         "application/json;charset=utf-8",
     },
   );
+  validateBackupFileSize(blob.size);
   const url =
     URL.createObjectURL(blob);
   const link =

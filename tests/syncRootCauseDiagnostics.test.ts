@@ -22,10 +22,10 @@ test("frontend checks the exact deployed Worker build and D1 health before sync"
   const client = readFileSync("src/features/garden/sync/syncRepository.ts", "utf8");
   const worker = readFileSync("worker/index.ts", "utf8");
   assert.match(client, /\/health/);
-  assert.match(client, /phone-sync-partial-diagnostics-v6/);
+  assert.match(client, /account-sync-auth-db-global-notes-v1/);
   assert.match(client, /worker\.runtime-version-mismatch/);
   assert.match(worker, /url\.pathname === "\/api\/health"/);
-  assert.match(worker, /phone-sync-partial-diagnostics-v6/);
+  assert.match(worker, /account-sync-auth-db-global-notes-v1/);
   assert.match(worker, /database: true/);
   assert.match(worker, /pendingMigrations: schema.pendingMigrations/);
   assert.match(worker, /appliedMigrations: schema.appliedMigrations/);
@@ -106,7 +106,8 @@ test("auth and Worker responses expose no-store cache policy and deployed build 
   assert.match(worker, /X-PlantCare-Worker-Build/);
   assert.match(worker, /private, no-store, no-cache/);
   assert.match(worker, /auth_handler_failed/);
-  assert.match(worker, /phone-sync-partial-diagnostics-v6/);
+  assert.match(worker, /authMissingColumns: authSchema\.missingColumns/);
+  assert.match(worker, /account-sync-auth-db-global-notes-v1/);
   const apiHeaders = vercel.headers.find((entry: { source: string }) => entry.source === "/api/:path*");
   assert.ok(apiHeaders);
   assert.ok(apiHeaders.headers.some((header: { key: string; value: string }) => header.key === "Cache-Control" && header.value.includes("no-store")));
@@ -119,22 +120,102 @@ test("Worker independently blocks plant and photo writes when the D1 schema is i
   assert.match(source, /async function requireReadyD1Schema/);
   assert.match(source, /code: "schema_migration_required"/);
   assert.match(source, /diagnosticStage: "sync-schema-guard"/);
-  assert.match(source, /const schemaBlock = await requireReadyD1Schema\(request, env\)/g);
-  assert.match(source, /phone-sync-partial-diagnostics-v6/);
+  const guardedRoutes = source.match(/const schemaBlock = await requireReadyD1Schema\(request, env\)/g) ?? [];
+  assert.equal(guardedRoutes.length, 4, "photo, global-note, plant GET and plant POST routes must all enforce the server-side schema guard");
+  assert.match(source, /account-sync-auth-db-global-notes-v1/);
 });
 
 
-test("manual production Worker deployment verifies v5 while allowing a fail-closed incomplete D1 schema", () => {
+test("manual production Worker deployment requires both D1 schemas to be ready", () => {
   const workflow = readFileSync(".github/workflows/deploy-production-worker.yml", "utf8");
-  assert.match(workflow, /phone-sync-partial-diagnostics-v6/);
-  assert.match(workflow, /Server-side sync guard remains active/);
-  assert.doesNotMatch(workflow, /result\.schemaReady !== true \|\| result\.workerBuild/);
+  assert.match(workflow, /account-sync-auth-db-global-notes-v1/);
+  assert.match(workflow, /result\.schemaReady !== true \|\| result\.appSchemaReady !== true \|\| result\.authSchemaReady !== true/);
+  assert.match(workflow, /one or both D1 schemas or the app migration ledger are incomplete/);
+  assert.match(workflow, /result\.migrationLedgerAvailable !== true/);
+  assert.match(workflow, /result\.pendingMigrations\.length !== 0/);
+  assert.match(workflow, /result\.migrationLedgerConflicts\.length !== 0/);
+  assert.match(workflow, /result\.migrationExecutionBlocked !== false/);
+  assert.match(workflow, /do not import data or enable user sync/);
+});
+
+test("production Worker deployment performs a read-only two-D1 preflight before deploy", () => {
+  const workflow = readFileSync(".github/workflows/deploy-production-worker.yml", "utf8");
+  const verifier = readFileSync("scripts/verify-production-d1-preflight.mjs", "utf8");
+  const preflightIndex = workflow.indexOf("scripts/verify-production-d1-preflight.mjs");
+  const deployIndex = workflow.indexOf("npx wrangler deploy --config worker/wrangler.toml");
+  assert.ok(preflightIndex >= 0 && deployIndex > preflightIndex);
+  assert.match(workflow, /CLOUDFLARE_D1_API_TOKEN/);
+  assert.match(verifier, /SELECT name FROM d1_migrations ORDER BY id/);
+  assert.match(verifier, /pragma_table_info/);
+  assert.match(verifier, /requiredAuthColumns/);
+  assert.match(verifier, /mark_removed_plant_photos/);
+  assert.match(verifier, /cleanup_replaced_plant_photo/);
+  assert.doesNotMatch(verifier, /INSERT INTO|UPDATE |DELETE FROM|DROP TABLE|migrations apply/i);
 });
 
 
 test("CI validates the full Wrangler migration sequence only against local D1", () => {
   const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
-  assert.match(workflow, /wrangler d1 migrations apply plantcare-db --local/);
-  assert.match(workflow, /wrangler d1 migrations list plantcare-db --local/);
-  assert.doesNotMatch(workflow, /wrangler d1 migrations apply plantcare-db --remote/);
+  assert.match(workflow, /wrangler d1 migrations apply plantcare-garden-data --local/);
+  assert.match(workflow, /wrangler d1 migrations list plantcare-garden-data --local/);
+  // plantcare-db is AUTH_DB and must never receive the garden migration chain.
+  assert.doesNotMatch(workflow, /wrangler d1 migrations (?:apply|list) plantcare-db/);
+  assert.doesNotMatch(workflow, /wrangler d1 migrations (?:apply|list) plantcare-garden-data --remote/);
+});
+
+
+test("remote garden migration workflow is manually gated, identity-pinned, and fail-closed", () => {
+  const workflow = readFileSync(".github/workflows/migrate-production-garden-d1.yml", "utf8");
+  assert.match(workflow, /confirm_remote_migrations:[\s\S]*required: true[\s\S]*default: false[\s\S]*type: boolean/);
+  assert.match(workflow, /CLOUDFLARE_D1_API_TOKEN/);
+  assert.match(workflow, /database_name = "plantcare-garden-data"/);
+  assert.match(workflow, /database_id = "4b4c5813-7736-4924-98fa-965912eb6319"/);
+  assert.match(workflow, /database_name = "plantcare-db"/);
+  assert.match(workflow, /database_id = "55937f6a-40ff-4cc9-bb5d-1ae53031e289"/);
+  assert.match(workflow, /exactly the Cloudflare system table _cf_KV exists/);
+  assert.match(workflow, /migrations apply plantcare-garden-data --remote/);
+  assert.match(workflow, /SELECT name FROM d1_migrations ORDER BY id/);
+  assert.doesNotMatch(workflow, /migrations apply plantcare-db --remote/);
+});
+
+
+test("a populated local garden without an owner marker requires explicit account confirmation", () => {
+  const hook = readFileSync("src/features/garden/hooks/useGardenAutoSync.ts", "utf8");
+  const app = readFileSync("src/app/App.tsx", "utf8");
+  const overlays = readFileSync("src/app/AppOverlays.tsx", "utf8");
+  const sheet = readFileSync("src/features/backup/components/DataSheet.tsx", "utf8");
+  assert.match(hook, /account\.ownership-confirmation-required/);
+  assert.match(hook, /getAllPlantRecords\(\)/);
+  assert.match(hook, /getAllPlantPhotos\(\)/);
+  assert.match(hook, /confirmAccountOwnership/);
+  assert.match(hook, /authenticated-account-changed-before-confirmation/);
+  assert.match(app, /if \(accountOwnershipNeedsConfirmation \|\| accountMismatch\) \{\s*setDataSheetOpen\(true\)/);
+  assert.match(overlays, /onConfirmAccountOwnership=\{confirmAccountOwnership\}/);
+  assert.match(overlays, /const preserveLocalData = accountMismatch \|\| accountOwnershipNeedsConfirmation/);
+  assert.match(overlays, /if \(!preserveLocalData\) \{/);
+  assert.match(sheet, /Это мой сад — привязать к аккаунту/);
+  assert.match(sheet, /растения и фотографии останутся на устройстве/);
+  assert.match(sheet, /До подтверждения синхронизация заблокирована/);
+});
+
+test("push and pull callers share the active operation and queued push is awaited", () => {
+  const source = readFileSync("src/features/garden/hooks/useGardenAutoSync.ts", "utf8");
+  assert.ok(source.includes("activeOperationPromiseRef = useRef<Promise<AutoSyncResult> | null>(null)"));
+  assert.ok(source.includes("return activeOperationPromiseRef.current"));
+  assert.ok(source.includes("activeOperationPromiseRef.current = syncPromise"));
+  assert.ok(source.includes("activeOperationPromiseRef.current = refreshPromise"));
+  assert.ok(source.includes("const queuedPush = await runSync()") || source.includes("finishPullAfterQueuedPush"));
+  assert.ok(source.includes("while (pendingRef.current && canSync)"));
+});
+
+test("backup import is not reported complete until plants, photo Blobs, and global notes are cloud-confirmed", () => {
+  const overlays = readFileSync("src/app/AppOverlays.tsx", "utf8");
+  const notes = readFileSync("src/app/components/GlobalNotesScreen.tsx", "utf8");
+  const photos = readFileSync("src/features/garden/sync/syncGarden.ts", "utf8");
+  assert.match(overlays, /await globalCareNotes\.syncCloud\(\)/);
+  assert.match(overlays, /const cloudSync = await syncNow\(\)/);
+  assert.match(overlays, /if \(!cloudSync\.ok\)/);
+  assert.match(notes, /return \{ notes, ready, error, addNote, updateNote, deleteNote, replaceNotes, clearLocalNotes, syncCloud \}/);
+  assert.match(photos, /await syncPhotos\(\s*confirmedPlants\s*,?\s*\)/);
+  assert.match(photos, /findUnconfirmedPhotoReferences/);
 });

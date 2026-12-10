@@ -7,9 +7,12 @@ import {
 } from "react";
 
 import {
+  getAllPlantPhotos,
+  getAllPlantRecords,
   getMetaValue,
   setMetaValue,
 } from "../repository/gardenRepository";
+import { finishPullAfterQueuedPush } from "./finishPullAfterQueuedPush";
 
 export interface AutoSyncResult {
   ok: boolean;
@@ -53,6 +56,9 @@ export function useGardenAutoSync({
   refreshFromCloud,
 }: UseGardenAutoSyncOptions) {
   const runningRef = useRef(false);
+  // Shared promise for either an active push or pull. Callers must await the
+  // actual operation and any push queued while a pull was in progress.
+  const activeOperationPromiseRef = useRef<Promise<AutoSyncResult> | null>(null);
   const pendingRef = useRef(false);
   const needsPushRef = useRef(false);
   const initializedUserRef = useRef<string | null>(null);
@@ -61,6 +67,7 @@ export function useGardenAutoSync({
   const lastRefreshAttemptAtRef = useRef(0);
   const [readyUserId, setReadyUserId] = useState<string | null>(null);
   const [accountMismatch, setAccountMismatch] = useState(false);
+  const [accountOwnershipNeedsConfirmation, setAccountOwnershipNeedsConfirmation] = useState(false);
   const previousChangeVersionRef = useRef(localChangeVersion);
   const [initialSyncReady, setInitialSyncReady] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -110,15 +117,19 @@ export function useGardenAutoSync({
       pendingRef.current = true;
       needsPushRef.current = true;
       logGardenSync("orchestrator.push-queued", { reason: "another-sync-is-running" });
-      return { ok: true };
+      // A caller waiting for import confirmation must await the active pass,
+      // including the queued follow-up, rather than receiving a false success.
+      return activeOperationPromiseRef.current ?? {
+        ok: false,
+        error: "Синхронизация уже выполняется; подтверждение результата пока недоступно.",
+      };
     }
 
     runningRef.current = true;
     const startedAt = Date.now();
     logGardenSync("orchestrator.push.started", { trigger: "initial-or-local-change-or-manual" });
-    let result: AutoSyncResult = { ok: true };
-
-    try {
+    const syncPromise = (async (): Promise<AutoSyncResult> => {
+      let result: AutoSyncResult = { ok: true };
       do {
         pendingRef.current = false;
         result = await syncWithCloud();
@@ -143,8 +154,16 @@ export function useGardenAutoSync({
         error: result.error ?? null,
       }, result.ok ? "info" : "error");
       return result;
+    })();
+    activeOperationPromiseRef.current = syncPromise;
+
+    try {
+      return await syncPromise;
     } finally {
       runningRef.current = false;
+      if (activeOperationPromiseRef.current === syncPromise) {
+        activeOperationPromiseRef.current = null;
+      }
     }
   }, [
     accountMismatch,
@@ -169,39 +188,53 @@ export function useGardenAutoSync({
       return { ok: false, error: "Синхронизация пока недоступна." };
     }
 
-    // A full push already includes a fresh server snapshot. Avoid overlapping
-    // reads/writes; local mutations queue a full sync through runSync.
+    // A full push already includes a fresh server snapshot. If any operation
+    // is active, share its promise instead of reporting a premature failure.
     if (runningRef.current) {
-      logGardenSync("orchestrator.pull-skipped", { reason: "another-sync-is-running" }, "warn");
-      return { ok: false, error: "Синхронизация уже выполняется." };
+      logGardenSync("orchestrator.pull-joined-active-operation");
+      return activeOperationPromiseRef.current ?? {
+        ok: false,
+        error: "Синхронизация уже выполняется; результат пока недоступен.",
+      };
     }
 
     runningRef.current = true;
     const startedAt = Date.now();
     logGardenSync("orchestrator.pull.started", { trigger: "focus-visibility-or-periodic" });
-    try {
-      const result = await refreshFromCloud();
-      logGardenSync(result.ok ? "orchestrator.pull.completed" : "orchestrator.pull.failed", {
-        durationMs: Date.now() - startedAt,
-        syncedAt: result.syncedAt ?? null,
-        error: result.error ?? null,
-      }, result.ok ? "info" : "error");
-      if (result.syncedAt) {
-        setLastSyncedAt(result.syncedAt);
-        try {
-          await setMetaValue(lastSyncMetaKey(userId), result.syncedAt);
-        } catch {
-          // The server refresh succeeded; local timestamp is only a hint.
+    const refreshPromise = (async (): Promise<AutoSyncResult> => {
+      let result: AutoSyncResult = { ok: false, error: "Не удалось обновить сад из облака." };
+      try {
+        result = await refreshFromCloud();
+        logGardenSync(result.ok ? "orchestrator.pull.completed" : "orchestrator.pull.failed", {
+          durationMs: Date.now() - startedAt,
+          syncedAt: result.syncedAt ?? null,
+          error: result.error ?? null,
+        }, result.ok ? "info" : "error");
+        if (result.syncedAt) {
+          setLastSyncedAt(result.syncedAt);
+          try {
+            await setMetaValue(lastSyncMetaKey(userId), result.syncedAt);
+          } catch {
+            // The server refresh succeeded; local timestamp is only a hint.
+          }
         }
+      } finally {
+        runningRef.current = false;
+        activeOperationPromiseRef.current = null;
       }
-      return result;
-    } finally {
-      runningRef.current = false;
-      if (pendingRef.current) {
-        pendingRef.current = false;
-        void runSync();
-      }
-    }
+
+      // A local mutation/import may have arrived during the pull. Do not let
+      // the waiting caller resolve until the queued push is acknowledged.
+      const shouldFlushQueuedPush = pendingRef.current && canSync;
+      if (shouldFlushQueuedPush) pendingRef.current = false;
+      return await finishPullAfterQueuedPush(
+        result,
+        shouldFlushQueuedPush,
+        runSync,
+      );
+    })();
+    activeOperationPromiseRef.current = refreshPromise;
+    return refreshPromise;
   }, [accountMismatch, authLoading, canSync, gardenLoading, readyUserId, refreshFromCloud, runSync, userId]);
 
   useEffect(() => {
@@ -219,6 +252,7 @@ export function useGardenAutoSync({
       initialSyncStartedForUserRef.current = null;
       needsPushRef.current = false;
       setAccountMismatch(false);
+      setAccountOwnershipNeedsConfirmation(false);
       setReadyUserId(null);
       pendingRef.current = false;
       previousChangeVersionRef.current = localChangeVersion;
@@ -238,6 +272,7 @@ export function useGardenAutoSync({
     setInitialSyncReady(false);
     setReadyUserId(null);
     setAccountMismatch(false);
+    setAccountOwnershipNeedsConfirmation(false);
     needsPushRef.current = false;
     initializedUserRef.current = userId;
     verifiedAccountOwnerUserRef.current = null;
@@ -257,12 +292,32 @@ export function useGardenAutoSync({
         if (active && typeof owner === "string" && owner !== userId) {
           logGardenSync("account.ownership-mismatch", { action: "sync-blocked-to-protect-local-data" }, "error");
           setAccountMismatch(true);
+          setAccountOwnershipNeedsConfirmation(false);
           setInitialSyncReady(false);
           setReadyUserId(null);
           return;
         }
 
         if (active && owner !== userId) {
+          // A missing marker does not prove that a populated local garden
+          // belongs to the currently signed-in account. Require an explicit
+          // user confirmation before associating existing local data.
+          const [localPlants, localPhotos] = await Promise.all([
+            getAllPlantRecords(),
+            getAllPlantPhotos(),
+          ]);
+          if (localPlants.length > 0 || localPhotos.length > 0) {
+            logGardenSync("account.ownership-confirmation-required", {
+              localPlantCount: localPlants.length,
+              localPhotoCount: localPhotos.length,
+            }, "warn");
+            if (active) {
+              setAccountOwnershipNeedsConfirmation(true);
+              setInitialSyncReady(false);
+              setReadyUserId(null);
+            }
+            return;
+          }
           await setMetaValue(ACCOUNT_OWNER_META_KEY, userId);
         }
       } catch (error) {
@@ -426,11 +481,55 @@ export function useGardenAutoSync({
     userId,
   ]);
 
+  const confirmAccountOwnership = useCallback(async (): Promise<boolean> => {
+    if (!userId || authLoading || gardenLoading || !accountOwnershipNeedsConfirmation) {
+      return false;
+    }
+    try {
+      const owner = await getMetaValue<unknown>(ACCOUNT_OWNER_META_KEY);
+      if (initializedUserRef.current !== userId) {
+        logGardenSync("account.ownership-confirmation-rejected", {
+          reason: "authenticated-account-changed-before-confirmation",
+        }, "warn");
+        return false;
+      }
+      if (owner === userId) {
+        verifiedAccountOwnerUserRef.current = userId;
+      } else if (owner === undefined || owner === null) {
+        await setMetaValue(ACCOUNT_OWNER_META_KEY, userId);
+        verifiedAccountOwnerUserRef.current = userId;
+      } else {
+        logGardenSync("account.ownership-confirmation-rejected", {
+          reason: "owner-marker-changed-before-confirmation",
+        }, "error");
+        setAccountMismatch(true);
+        setAccountOwnershipNeedsConfirmation(false);
+        return false;
+      }
+
+      logGardenSync("account.ownership-confirmed-by-user", {
+        localGardenClaimed: true,
+      });
+      setAccountMismatch(false);
+      setAccountOwnershipNeedsConfirmation(false);
+      setReadyUserId(userId);
+      setInitialSyncReady(true);
+      return true;
+    } catch (error) {
+      logGardenSync("account.ownership-confirmation-failed", {
+        error: error instanceof Error ? error.message : "IndexedDB write failed",
+      }, "error");
+      return false;
+    }
+  }, [accountOwnershipNeedsConfirmation, authLoading, gardenLoading, userId]);
+
   return {
     syncNow: runSync,
     refreshNow: runRefresh,
     initialSyncReady,
     lastSyncedAt,
     accountMismatch,
+    accountOwnershipNeedsConfirmation,
+    confirmAccountOwnership,
   };
 }

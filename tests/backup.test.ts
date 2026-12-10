@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
-import { createBackup, createWateringSnapshots, mergeBackupPlants, parseBackup, serializeBackup } from "../src/features/backup/backup.ts";
+import { createBackup, createWateringSnapshots, mergeBackupPlants, parseBackup, serializeBackup, MAX_BACKUP_FILE_BYTES, validateBackupFileSize } from "../src/features/backup/backup.ts";
 import type { UserPlant } from "../src/features/garden/types.ts";
 import type { BackupGlobalNote } from "../src/features/backup/backup.ts";
 
@@ -28,13 +28,75 @@ const plant: UserPlant = {
   reminders: [{ id: "reminder-1", title: "Пересадить", date: "2026-08-10", done: false }],
 };
 
-test("round-trips garden data, global notes and portable settings in full backup v4", () => {
+test("serializes backups as readable multiline JSON for code editors", () => {
+  const serialized = serializeBackup(createBackup([plant]));
+
+  assert.match(serialized, /^\{\n  "app": "plantcare",/);
+  assert.match(serialized, /\n  "plants": \[/);
+  assert.doesNotThrow(() => JSON.parse(serialized));
+});
+
+test("serializes photo Base64 as short readable JSON chunks and restores the original bytes", async () => {
+  const bytes = new Uint8Array(4096).map((_, index) => index % 251);
+  const photo = {
+    id: "photo-chunked",
+    plantId: "plant-1",
+    blob: new Blob([bytes.buffer as ArrayBuffer], { type: "image/jpeg" }),
+    mimeType: "image/jpeg",
+    width: 64,
+    height: 64,
+    createdAt: "2026-07-22T10:00:00.000Z",
+  };
+  const { createFullBackup, restoreBackupPhotos } = await import("../src/features/backup/backup.ts");
+  const backup = await createFullBackup([{ ...plant, photoId: photo.id, photoIds: [photo.id] }], undefined, [], [photo]);
+  const serialized = serializeBackup(backup);
+  const raw = JSON.parse(serialized) as { version: number; photos: Array<{ dataBase64Chunks: string[] }> };
+
+  assert.equal(raw.version, 5);
+  assert.ok(raw.photos[0].dataBase64Chunks.length > 1);
+  assert.ok(raw.photos[0].dataBase64Chunks.every(chunk => chunk.length <= 120));
+  assert.match(serialized, /"dataBase64Chunks": \[\n\s+"[A-Za-z0-9+/]+=*",/);
+  const parsed = parseBackup(raw);
+  assert.equal(parsed.backup?.photos.length, 1);
+  const restored = restoreBackupPhotos(parsed.backup!.photos);
+  assert.deepEqual(new Uint8Array(await restored[0].blob.arrayBuffer()), bytes);
+});
+
+test("imports legacy v4 photo payloads stored as a single Base64 string", () => {
+  const legacy = createBackup([plant], undefined, [], []);
+  const v4 = {
+    ...legacy,
+    version: 4,
+    photos: [{
+      id: "photo-v4",
+      plantId: "plant-1",
+      mimeType: "image/png",
+      width: 1,
+      height: 1,
+      createdAt: "2026-07-22T10:00:00.000Z",
+      byteLength: 1,
+      dataBase64: "AQ==",
+    }],
+  };
+  const parsed = parseBackup(v4);
+  assert.equal(parsed.backup?.photos[0].dataBase64, "AQ==");
+  assert.equal(parsed.backup?.version, 5);
+});
+
+test("round-trips garden data, global notes and portable settings in full backup v5", () => {
   const globalNotes: BackupGlobalNote[] = [{
     id: "global-note-1",
     date: "2026-10-15",
     content: "Обработала все растения от клеща",
     createdAt: "2026-10-15T09:00:00.000Z",
     updatedAt: "2026-10-15T09:00:00.000Z",
+  }, {
+    id: "global-note-deleted",
+    date: "2026-10-14",
+    content: "Удалённая запись",
+    createdAt: "2026-10-14T09:00:00.000Z",
+    updatedAt: "2026-10-16T09:00:00.000Z",
+    deletedAt: "2026-10-16T09:00:00.000Z",
   }];
   const original = createBackup([plant], {
     lastActiveTab: "garden",
@@ -97,7 +159,7 @@ test("migrates a legacy v1 backup without losing plants or compatibility", () =>
   const result = parseBackup({ version: 1, exportedAt: "2025-01-01T00:00:00.000Z", plants: [plant] });
 
   assert.equal(result.migratedFrom, 1);
-  assert.equal(result.backup?.version, 4);
+  assert.equal(result.backup?.version, 5);
   assert.equal(result.backup?.photosIncluded, false);
   assert.equal(result.backup?.photosComplete, false);
   assert.deepEqual(result.backup?.photos, []);
@@ -251,7 +313,7 @@ test("legacy backup import preserves existing local photo Blobs", async () => {
 });
 
 
-test("full backup v4 preserves unreferenced local photo Blobs", async () => {
+test("full backup v5 preserves unreferenced local photo Blobs", async () => {
   const active = { ...plant, photoId: "photo-active", photoIds: ["photo-active"] };
   const deleted = { ...plant, id: "deleted-plant", photoId: null, photoIds: [], deletedAt: "2026-08-01T00:00:00.000Z" };
   const bytes = new Uint8Array([4, 5, 6]);
@@ -266,7 +328,7 @@ test("full backup v4 preserves unreferenced local photo Blobs", async () => {
     photo("photo-deleted-plant", "deleted-plant"),
   ]);
   const parsed = parseBackup(JSON.parse(serializeBackup(backup)));
-  assert.equal(parsed.backup?.version, 4);
+  assert.equal(parsed.backup?.version, 5);
   assert.equal(parsed.backup?.photosComplete, true);
   assert.deepEqual(parsed.backup?.photos.map(item => item.id), [
     "photo-active", "photo-unreferenced", "photo-deleted-plant",
@@ -329,4 +391,55 @@ test("legacy backup import preserves existing local photo Blobs", async () => {
   } finally {
     await clearLocalGarden();
   }
+});
+
+
+test("backup export and import share the same strict 100 MiB file-size limit", () => {
+  assert.doesNotThrow(() => validateBackupFileSize(MAX_BACKUP_FILE_BYTES));
+  assert.throws(() => validateBackupFileSize(MAX_BACKUP_FILE_BYTES + 1), /100 МБ/);
+  assert.throws(() => validateBackupFileSize(Number.NaN), /100 МБ/);
+});
+
+
+test("v5 backup rejects a photo whose plantId differs from the active gallery owner", () => {
+  const photo = {
+    id: "photo-owned-by-plant-1",
+    plantId: "plant-1",
+    mimeType: "image/png",
+    width: 1,
+    height: 1,
+    createdAt: "2026-07-22T10:00:00.000Z",
+    byteLength: 3,
+    dataBase64: "AQID",
+  };
+  const valid = createBackup([
+    { ...plant, photoId: photo.id, photoIds: [photo.id] },
+  ], undefined, [], [photo]);
+  const corrupted = {
+    ...valid,
+    photos: [{ ...photo, plantId: "another-plant" }],
+  };
+
+  assert.equal(parseBackup(corrupted).backup, null);
+});
+
+test("v5 backup allows preserved orphan photo rows only when their plant record exists", () => {
+  const photo = {
+    id: "orphan-photo",
+    plantId: "plant-1",
+    mimeType: "image/png",
+    width: 1,
+    height: 1,
+    createdAt: "2026-07-22T10:00:00.000Z",
+    byteLength: 3,
+    dataBase64: "AQID",
+  };
+  const backup = createBackup([plant], undefined, [], [photo]);
+  assert.equal(parseBackup(backup).backup?.photos.length, 1);
+
+  const orphanWithUnknownPlant = {
+    ...backup,
+    photos: [{ ...photo, plantId: "missing-plant" }],
+  };
+  assert.equal(parseBackup(orphanWithUnknownPlant).backup, null);
 });
