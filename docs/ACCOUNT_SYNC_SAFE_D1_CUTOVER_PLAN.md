@@ -190,7 +190,7 @@ Production health endpoint не удалось независимо прочит
 - Migration `0007_global_care_notes.sql`, account-scoped GET/POST endpoints, and deletion tombstones are implemented.
 - Global notes are stored per account locally, reconciled with the server, and retried on focus/online without a tight retry loop. Logout does not delete cloud notes.
 - Backup serialization preserves global-note tombstones.
-- PR #58 remains open and draft. No production D1 migration, Worker deployment, production data import, or PR merge has been performed.
+- PR #58 is open and marked ready for review; it has not been merged. No production D1 migration, Worker deployment, production data import, or PR merge has been performed.
 
 ### Latest verified automation
 
@@ -198,7 +198,7 @@ Production health endpoint не удалось независимо прочит
 - CI run #670 passed: tests, type checks, production build, and the full migration chain against an isolated local D1.
 - Vercel Preview for that commit reported Ready. This verifies the frontend Preview only, not Cloudflare Worker/D1 runtime.
 - The production Worker workflow was hardened in the next commit to **fail verification** unless `schemaReady`, `appSchemaReady`, and `authSchemaReady` are all true. This prevents a deployment with incomplete schemas from being reported as successful. It does not automatically run migrations.
-- CI must be rechecked after the latest workflow change before any merge decision.
+- Current head `5869cbee64c5537aa3adcb7fa708389162cd7195` passed CI push #738 and PR #739: 260 tests passed, 0 failed; frontend and Worker type checks, production build, and complete local D1 migration chain all passed. Vercel Preview also passed. These checks do not validate remote production D1 or the phone archive.
 - User confirmed that `plantcare-garden-data` is the intended new D1. The repository UUID matches the supplied ID; database emptiness and remote migration state still require a read-only check.
 - User subsequently reported creating GitHub Environment secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for Worker deployment. Their values are never stored in the repository or chat. The new remote D1 migration workflow requires a separate `CLOUDFLARE_D1_API_TOKEN` with D1 Edit permission; the Workers Editor token is not assumed to grant D1 write access.
 
@@ -264,3 +264,12 @@ Production health endpoint не удалось независимо прочит
 4. Run the manual D1 migration workflow only after the backup is verified and the checkbox is explicitly confirmed.
 5. Verify the remote migration workflow succeeded; then manually deploy the production Worker and require the live health checks to pass.
 6. Only after live health and existing-account login are verified may the phone archive be imported.
+
+
+### Latest verified PR status
+
+- PR #58 is open, ready for review, mergeable, and not merged.
+- Current head: `5869cbee64c5537aa3adcb7fa708389162cd7195`.
+- CI push #738 and PR #739: success; 260/260 tests passed; frontend and Worker type checks passed; production build passed; migrations 0001–0007 applied and listed against isolated local garden D1.
+- Vercel Preview for the current head: success.
+- The PR has not been merged. No production migration, Worker deployment, or phone import has been performed.
