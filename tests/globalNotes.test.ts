@@ -42,6 +42,8 @@ test("rejects malformed dates, empty content, and oversized note payloads", () =
     updatedAt: "2026-12-09T09:00:00.000Z",
   };
   assert.equal(normalizeGlobalCareNote({ ...base, date: "09.12.2026" }), null);
+  assert.equal(normalizeGlobalCareNote({ ...base, date: "2026-02-31" }), null);
+  assert.equal(normalizeGlobalCareNote({ ...base, date: "2026-13-01" }), null);
   assert.equal(normalizeGlobalCareNote({ ...base, content: "   " }), null);
   assert.equal(normalizeGlobalCareNote({ ...base, content: "x".repeat(20_001) }), null);
   assert.equal(normalizeGlobalCareNote({ ...base, deletedAt: "not-a-date" }), null);
