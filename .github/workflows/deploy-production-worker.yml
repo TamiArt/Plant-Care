@@ -80,6 +80,8 @@ jobs:
       - name: Guard, deploy, and verify production Worker
         id: rollout
         if: ${{ always() }}
+        env:
+          CLOUDFLARE_D1_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -114,6 +116,15 @@ jobs:
             echo "Required action: add CLOUDFLARE_ACCOUNT_ID to the production Environment secrets, then rerun this workflow."
             exit 1
           fi
+          if [[ -z "${CLOUDFLARE_D1_API_TOKEN:-}" ]]; then
+            echo "::error title=Missing Cloudflare D1 secret::Add CLOUDFLARE_D1_API_TOKEN with read access to both production D1 databases (D1 Edit is sufficient) before deployment."
+            exit 1
+          fi
+
+          # Inspect both real production D1 databases read-only BEFORE changing
+          # the Worker version or its bindings. A post-deploy health check alone
+          # is too late to prevent routing users to an incomplete database.
+          CLOUDFLARE_API_TOKEN="$CLOUDFLARE_D1_API_TOKEN" node scripts/verify-production-d1-preflight.mjs
 
           npm ci
           npx wrangler deploy --dry-run --config worker/wrangler.toml
@@ -148,7 +159,7 @@ jobs:
                 console.error(JSON.stringify({
                   appSchemaReady: result.appSchemaReady,
                   authSchemaReady: result.authSchemaReady,
-                  authMissingTables: result.authMissingTables,
+                  authMissingTables: result.authMissingTables,\n                  authMissingColumns: result.authMissingColumns,
                   missingTables: result.missingTables,
                   missingColumns: result.missingColumns,
                   missingTriggers: result.missingTriggers,
