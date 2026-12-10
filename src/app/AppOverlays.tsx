@@ -63,6 +63,8 @@ interface AppOverlayProps {
   resolvePlantDisplay: (plant: UserPlant) => PlantDisplay;
   syncNow: () => Promise<{ ok: boolean; error?: string }>;
   accountMismatch: boolean;
+  accountOwnershipNeedsConfirmation: boolean;
+  confirmAccountOwnership: () => Promise<boolean>;
 }
 
 export function AppOverlays(props: AppOverlayProps) {
@@ -76,6 +78,7 @@ export function AppOverlays(props: AppOverlayProps) {
     aiOpen, setAiOpen, aiContext, setAiContext,
     requireAuthForAdd, handleConfirmAdd, handleConfirmCustom,
     handleWater, resolvePlantDisplay, syncNow, accountMismatch,
+    accountOwnershipNeedsConfirmation, confirmAccountOwnership,
   } = props;
 
   return (
@@ -220,6 +223,8 @@ export function AppOverlays(props: AppOverlayProps) {
           authLoading={auth.isLoading}
           authError={auth.error}
           accountMismatch={accountMismatch}
+          accountOwnershipNeedsConfirmation={accountOwnershipNeedsConfirmation}
+          onConfirmAccountOwnership={confirmAccountOwnership}
           syncStatus={garden.syncStatus}
           syncError={garden.syncError}
           lastSyncedAt={garden.lastSyncedAt}
