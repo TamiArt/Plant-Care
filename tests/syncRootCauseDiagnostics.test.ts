@@ -186,7 +186,7 @@ test("push and pull callers share the active operation and queued push is awaite
   assert.ok(source.includes("activeOperationPromiseRef.current = syncPromise"));
   assert.ok(source.includes("activeOperationPromiseRef.current = refreshPromise"));
   assert.ok(source.includes("const queuedPush = await runSync()") || source.includes("finishPullAfterQueuedPush"));
-  assert.match(source, /while \\(pendingRef\\.current && canSync\\)/);
+  assert.ok(source.includes("while (pendingRef.current && canSync)"));
 });
 
 test("backup import is not reported complete until plants, photo Blobs, and global notes are cloud-confirmed", () => {
