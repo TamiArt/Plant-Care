@@ -17,6 +17,6 @@ test("Better Auth keeps legacy DB fallback for deployments without AUTH_DB", () 
 
 test("Wrangler binds the existing auth database and new garden database separately", () => {
   const config = readFileSync("worker/wrangler.toml", "utf8");
-  assert.match(config, /binding = "AUTH_DB"\\s+database_name = "plantcare-db"\\s+database_id = "55937f6a-40ff-4cc9-bb5d-1ae53031e289"/);
-  assert.match(config, /binding = "DB"\\s+database_name = "plantcare-garden-data"\\s+database_id = "4b4c5813-7736-4924-98fa-965912eb6319"/);
+  assert.match(config, /binding = "AUTH_DB"\s+database_name = "plantcare-db"\s+database_id = "55937f6a-40ff-4cc9-bb5d-1ae53031e289"/);
+  assert.match(config, /binding = "DB"\s+database_name = "plantcare-garden-data"\s+database_id = "4b4c5813-7736-4924-98fa-965912eb6319"/);
 });
