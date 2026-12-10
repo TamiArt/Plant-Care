@@ -8,7 +8,7 @@ import {
   findMissingD1Columns,
   isD1SchemaReady,
   findMissingD1Tables,
-  findMissingAuthD1Tables,
+  findMissingAuthD1Tables,\n  findMissingAuthD1Columns,\n  REQUIRED_AUTH_D1_COLUMNS,
   findPendingD1Migrations,
   normalizeMigrationName,
   REQUIRED_D1_COLUMNS,
@@ -71,6 +71,19 @@ test("Better Auth schema is checked independently in the auth database", () => {
   assert.deepEqual(findMissingAuthD1Tables([
     "user", "session", "account", "verification",
   ]), []);
+});
+
+test("Better Auth auth database requires the columns used by login, sessions, and accounts", () => {
+  const complete = Object.fromEntries(
+    Object.entries(REQUIRED_AUTH_D1_COLUMNS).map(([table, columns]) => [table, [...columns]]),
+  );
+  assert.deepEqual(findMissingAuthD1Columns(complete), []);
+  const incomplete = {
+    ...complete,
+    session: complete.session.filter(column => column !== "token"),
+    account: complete.account.filter(column => column !== "password"),
+  };
+  assert.deepEqual(findMissingAuthD1Columns(incomplete), ["session.token", "account.password"]);
 });
 
 
