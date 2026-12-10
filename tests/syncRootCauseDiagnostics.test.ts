@@ -179,6 +179,6 @@ test("backup import is not reported complete until plants, photo Blobs, and glob
   assert.match(overlays, /const cloudSync = await syncNow\(\)/);
   assert.match(overlays, /if \(!cloudSync\.ok\)/);
   assert.match(notes, /return \{ notes, ready, error, addNote, updateNote, deleteNote, replaceNotes, clearLocalNotes, syncCloud \}/);
-  assert.match(photos, /await syncPhotos\(\s*confirmedPlants\s*\)/);
+  assert.match(photos, /await syncPhotos\(\s*confirmedPlants\s*,?\s*\)/);
   assert.match(photos, /findUnconfirmedPhotoReferences/);
 });
