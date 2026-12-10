@@ -1,8 +1,23 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 const config = "worker/wrangler.toml";
 const appDatabase = "plantcare-garden-data";
 const authDatabase = "plantcare-db";
+
+const wranglerConfig = readFileSync(config, "utf8");
+const requiredBindings = [
+  'binding = "AUTH_DB"',
+  'database_name = "plantcare-db"',
+  'database_id = "55937f6a-40ff-4cc9-bb5d-1ae53031e289"',
+  'binding = "DB"',
+  'database_name = "plantcare-garden-data"',
+  'database_id = "4b4c5813-7736-4924-98fa-965912eb6319"',
+];
+const missingBindings = requiredBindings.filter((entry) => !wranglerConfig.includes(entry));
+if (missingBindings.length) {
+  throw new Error(`Refusing production deploy: reviewed D1 bindings or database UUIDs changed: ${missingBindings.join("; ")}`);
+}
 
 const expectedMigrations = [
   "0001_initial.sql",
