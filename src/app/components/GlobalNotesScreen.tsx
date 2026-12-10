@@ -240,7 +240,7 @@ export function useGlobalCareNotes(
     }
   }, [storageKey]);
 
-  return { notes, ready, error, addNote, updateNote, deleteNote, replaceNotes, clearLocalNotes };
+  return { notes, ready, error, addNote, updateNote, deleteNote, replaceNotes, clearLocalNotes, syncCloud };
 }
 
 function formatDate(value: string): string {
