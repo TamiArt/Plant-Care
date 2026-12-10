@@ -159,7 +159,8 @@ jobs:
                 console.error(JSON.stringify({
                   appSchemaReady: result.appSchemaReady,
                   authSchemaReady: result.authSchemaReady,
-                  authMissingTables: result.authMissingTables,\n                  authMissingColumns: result.authMissingColumns,
+                  authMissingTables: result.authMissingTables,
+                  authMissingColumns: result.authMissingColumns,
                   missingTables: result.missingTables,
                   missingColumns: result.missingColumns,
                   missingTriggers: result.missingTriggers,
