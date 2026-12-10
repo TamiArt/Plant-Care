@@ -128,7 +128,11 @@ test("manual production Worker deployment requires both D1 schemas to be ready",
   const workflow = readFileSync(".github/workflows/deploy-production-worker.yml", "utf8");
   assert.match(workflow, /account-sync-auth-db-global-notes-v1/);
   assert.match(workflow, /result\.schemaReady !== true \|\| result\.appSchemaReady !== true \|\| result\.authSchemaReady !== true/);
-  assert.match(workflow, /production D1 schema is incomplete/);
+  assert.match(workflow, /one or both D1 schemas or the app migration ledger are incomplete/);
+  assert.match(workflow, /result\.migrationLedgerAvailable !== true/);
+  assert.match(workflow, /result\.pendingMigrations\.length !== 0/);
+  assert.match(workflow, /result\.migrationLedgerConflicts\.length !== 0/);
+  assert.match(workflow, /result\.migrationExecutionBlocked !== false/);
   assert.match(workflow, /do not import data or enable user sync/);
 });
 
