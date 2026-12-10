@@ -69,6 +69,9 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Install locked dependencies
+        run: npm ci
+
       - name: Verify dedicated D1 credentials and exact Wrangler targets
         shell: bash
         run: |
