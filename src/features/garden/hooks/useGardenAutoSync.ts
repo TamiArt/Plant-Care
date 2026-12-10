@@ -10,6 +10,7 @@ import {
   getMetaValue,
   setMetaValue,
 } from "../repository/gardenRepository";
+import { finishPullAfterQueuedPush } from "./finishPullAfterQueuedPush";
 
 export interface AutoSyncResult {
   ok: boolean;
@@ -219,13 +220,13 @@ export function useGardenAutoSync({
 
       // A local mutation/import may have arrived during the pull. Do not let
       // the waiting caller resolve until the queued push is acknowledged.
-      if (pendingRef.current && canSync) {
-        pendingRef.current = false;
-        const queuedPush = await runSync();
-        if (!queuedPush.ok) return queuedPush;
-        return queuedPush;
-      }
-      return result;
+      const shouldFlushQueuedPush = pendingRef.current && canSync;
+      if (shouldFlushQueuedPush) pendingRef.current = false;
+      return await finishPullAfterQueuedPush(
+        result,
+        shouldFlushQueuedPush,
+        runSync,
+      );
     })();
     activeOperationPromiseRef.current = refreshPromise;
     return refreshPromise;
