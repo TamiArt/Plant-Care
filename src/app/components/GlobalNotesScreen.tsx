@@ -33,7 +33,7 @@ function normalizeNotes(value: unknown): GlobalCareNote[] {
     const note = item as Partial<GlobalCareNote>;
     return typeof note.id === "string"
       && typeof note.date === "string"
-      && /^\\d{4}-\\d{2}-\\d{2}$/.test(note.date)
+      && /^\d{4}-\d{2}-\d{2}$/.test(note.date)
       && typeof note.content === "string"
       && typeof note.createdAt === "string"
       && typeof note.updatedAt === "string"
@@ -183,7 +183,7 @@ export function useGlobalCareNotes(
 
   const addNote = useCallback(async (content: string, date: string) => {
     const trimmed = content.trim();
-    if (!trimmed || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return false;
+    if (!trimmed || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
     const now = new Date().toISOString();
     return commit([{
       id: createId(), date, content: trimmed, createdAt: now, updatedAt: now, deletedAt: null,
@@ -192,7 +192,7 @@ export function useGlobalCareNotes(
 
   const updateNote = useCallback(async (id: string, content: string, date: string) => {
     const trimmed = content.trim();
-    if (!trimmed || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return false;
+    if (!trimmed || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
     const now = new Date().toISOString();
     return commit(notes.map(note => note.id === id
       ? { ...note, content: trimmed, date, updatedAt: now, deletedAt: null }
