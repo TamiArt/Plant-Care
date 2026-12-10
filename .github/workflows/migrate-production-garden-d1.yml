@@ -90,7 +90,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          result="$(npx wrangler d1 execute plantcare-garden-data --remote --json --config worker/wrangler.toml --command "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND name <> '_cf_KV' ORDER BY type, name;")"
+          result="$(npx wrangler d1 execute plantcare-garden-data --remote --json --config worker/wrangler.toml --command "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name;")"
           printf '%s' "$result" | node -e '
             let input = "";
             process.stdin.setEncoding("utf8");
@@ -104,11 +104,11 @@ jobs:
               const rows = Array.isArray(payload)
                 ? payload.flatMap(item => Array.isArray(item?.results) ? item.results : [])
                 : [];
-              if (rows.length !== 0) {
-                console.error("Refusing migration: the new garden D1 contains unexpected schema objects. No migrations were applied. Objects found:", JSON.stringify(rows));
+              if (rows.length !== 1 || rows[0]?.type !== "table" || rows[0]?.name !== "_cf_KV") {
+                console.error("Refusing migration: the new garden D1 must contain exactly the Cloudflare system table _cf_KV and no other schema objects. No migrations were applied. Objects found:", JSON.stringify(rows));
                 process.exit(1);
               }
-              console.log("Read-only preflight passed: only the Cloudflare system table _cf_KV exists.");
+              console.log("Read-only preflight passed: exactly the Cloudflare system table _cf_KV exists.");
             });
           '
 
@@ -170,6 +170,9 @@ jobs:
               console.log("All required garden tables exist.");
             });
           '
+
+      - name: Final read-only verification of both production D1 schemas
+        run: node scripts/verify-production-d1-preflight.mjs
 
       - name: Summarize migration result
         if: always()
