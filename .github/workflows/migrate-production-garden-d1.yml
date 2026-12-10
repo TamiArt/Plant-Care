@@ -1,0 +1,182 @@
+name: Migrate production garden D1
+
+# This workflow is deliberately separate from Worker deployment.
+# It only targets the new garden database and requires an explicit manual
+# confirmation that the phone backup has been verified and the D1 is empty.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_remote_migrations:
+        description: "I verified the complete phone backup and confirm plantcare-garden-data is empty and may receive migrations 0001–0007"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plant-care-production-garden-d1-migrations
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate code and migrations locally before remote access
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests, type checks, and production build
+        run: npm run check
+
+      - name: Validate the complete migration chain against isolated local garden D1
+        run: |
+          npx wrangler d1 migrations apply plantcare-garden-data --local --config worker/wrangler.toml
+          npx wrangler d1 migrations list plantcare-garden-data --local --config worker/wrangler.toml
+
+  migrate:
+    name: Apply migrations to the new production garden D1 only
+    if: ${{ inputs.confirm_remote_migrations }}
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Verify dedicated D1 credentials and exact Wrangler targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "::error::Add CLOUDFLARE_D1_API_TOKEN to the production Environment secrets. It needs D1 Edit permission for the new garden database."; exit 1; }
+          test -n "${CLOUDFLARE_ACCOUNT_ID:-}" || { echo "::error::Add CLOUDFLARE_ACCOUNT_ID to the production Environment secrets."; exit 1; }
+          grep -Fq 'binding = "AUTH_DB"' worker/wrangler.toml
+          grep -Fq 'database_name = "plantcare-db"' worker/wrangler.toml
+          grep -Fq 'database_id = "55937f6a-40ff-4cc9-bb5d-1ae53031e289"' worker/wrangler.toml
+          grep -Fq 'binding = "DB"' worker/wrangler.toml
+          grep -Fq 'database_name = "plantcare-garden-data"' worker/wrangler.toml
+          grep -Fq 'database_id = "4b4c5813-7736-4924-98fa-965912eb6319"' worker/wrangler.toml
+          echo "Wrangler target names and UUIDs match the reviewed split-D1 configuration."
+
+      - name: Read-only preflight — require a genuinely empty garden database
+        shell: bash
+        run: |
+          set -euo pipefail
+          result="$(npx wrangler d1 execute plantcare-garden-data --remote --json --config worker/wrangler.toml --command "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name;")"
+          printf '%s' "$result" | node -e '
+            let input = "";
+            process.stdin.setEncoding("utf8");
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              let payload;
+              try { payload = JSON.parse(input); } catch {
+                console.error("Could not parse the read-only D1 table inspection.");
+                process.exit(1);
+              }
+              const rows = Array.isArray(payload)
+                ? payload.flatMap(item => Array.isArray(item?.results) ? item.results : [])
+                : [];
+              const names = rows.map(row => row.name).filter(name => typeof name === "string").sort();
+              if (names.length !== 1 || names[0] !== "_cf_KV") {
+                console.error("Refusing migration: the new garden D1 is not empty. No migrations were applied. Tables found:", JSON.stringify(names));
+                process.exit(1);
+              }
+              console.log("Read-only preflight passed: only the Cloudflare system table _cf_KV exists.");
+            });
+          '
+
+      - name: Apply migrations 0001–0007 to plantcare-garden-data only
+        run: npx wrangler d1 migrations apply plantcare-garden-data --remote --config worker/wrangler.toml
+
+      - name: Verify the remote migration ledger and required schema objects
+        shell: bash
+        run: |
+          set -euo pipefail
+          ledger="$(npx wrangler d1 execute plantcare-garden-data --remote --json --config worker/wrangler.toml --command "SELECT name FROM d1_migrations ORDER BY id;")"
+          printf '%s' "$ledger" | node -e '
+            let input = "";
+            process.stdin.setEncoding("utf8");
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const expected = [
+                "0001_initial.sql",
+                "0002_photo_blob.sql",
+                "0003_photo_gallery.sql",
+                "0004_care_preferences.sql",
+                "0004_photo_deletion_tombstones.sql",
+                "0005_preserve_deleted_photo_tombstones.sql",
+                "0006_photo_deletion_timestamp.sql",
+                "0007_global_care_notes.sql"
+              ];
+              let payload;
+              try { payload = JSON.parse(input); } catch {
+                console.error("Could not parse the remote D1 migration ledger.");
+                process.exit(1);
+              }
+              const rows = Array.isArray(payload)
+                ? payload.flatMap(item => Array.isArray(item?.results) ? item.results : [])
+                : [];
+              const actual = rows.map(row => String(row.name ?? "").endsWith(".sql") ? String(row.name) : String(row.name ?? "") + ".sql");
+              if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+                console.error("Remote migration ledger does not match the complete expected chain:", JSON.stringify(actual));
+                process.exit(1);
+              }
+              console.log("All eight migration files (0001–0007, including both 0004 files) are recorded in order.");
+            });
+          '
+
+          schema="$(npx wrangler d1 execute plantcare-garden-data --remote --json --config worker/wrangler.toml --command "SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('app_users','plants','plant_photos','global_care_notes') ORDER BY name;")"
+          printf '%s' "$schema" | node -e '
+            let input = "";
+            process.stdin.setEncoding("utf8");
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              let payload;
+              try { payload = JSON.parse(input); } catch { console.error("Could not parse required-table verification."); process.exit(1); }
+              const rows = Array.isArray(payload) ? payload.flatMap(item => Array.isArray(item?.results) ? item.results : []) : [];
+              const actual = rows.map(row => row.name).sort();
+              const expected = ["app_users","global_care_notes","plant_photos","plants"];
+              if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+                console.error("Required garden tables are missing:", JSON.stringify(actual));
+                process.exit(1);
+              }
+              console.log("All required garden tables exist.");
+            });
+          '
+
+      - name: Summarize migration result
+        if: always()
+        run: |
+          {
+            echo "### Production garden D1 migration"
+            echo "- Target: plantcare-garden-data"
+            echo "- Target UUID: 4b4c5813-7736-4924-98fa-965912eb6319"
+            echo "- Auth database plantcare-db was not targeted."
+            echo "- The workflow refuses to migrate unless the new database contains only _cf_KV before migration."
+            echo "- Worker deployment and phone data import are separate later steps."
+          } >> "$GITHUB_STEP_SUMMARY"
