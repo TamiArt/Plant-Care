@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { normalizeGlobalCareNote } from "../worker/globalNotes.ts";
 
 test("normalizes a valid global care note and preserves a deletion tombstone", () => {
@@ -44,4 +45,12 @@ test("rejects malformed dates, empty content, and oversized note payloads", () =
   assert.equal(normalizeGlobalCareNote({ ...base, content: "   " }), null);
   assert.equal(normalizeGlobalCareNote({ ...base, content: "x".repeat(20_001) }), null);
   assert.equal(normalizeGlobalCareNote({ ...base, deletedAt: "not-a-date" }), null);
+});
+
+
+test("global notes client uses a real YYYY-MM-DD digit pattern for read, add and edit", () => {
+  const source = readFileSync("src/app/components/GlobalNotesScreen.tsx", "utf8");
+  const validDatePattern = "/^\\\\d{4}-\\\\d{2}-\\\\d{2}$/";
+  assert.equal(source.split(validDatePattern).length - 1, 3);
+  assert.doesNotMatch(source, /\\\\\\\\d\{4\}/);
 });
