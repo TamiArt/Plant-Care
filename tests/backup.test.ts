@@ -399,3 +399,47 @@ test("backup export and import share the same strict 100 MiB file-size limit", (
   assert.throws(() => validateBackupFileSize(MAX_BACKUP_FILE_BYTES + 1), /100 МБ/);
   assert.throws(() => validateBackupFileSize(Number.NaN), /100 МБ/);
 });
+
+
+test("v5 backup rejects a photo whose plantId differs from the active gallery owner", () => {
+  const photo = {
+    id: "photo-owned-by-plant-1",
+    plantId: "plant-1",
+    mimeType: "image/png",
+    width: 1,
+    height: 1,
+    createdAt: "2026-07-22T10:00:00.000Z",
+    byteLength: 3,
+    dataBase64: "AQID",
+  };
+  const valid = createBackup([
+    { ...plant, photoId: photo.id, photoIds: [photo.id] },
+  ], undefined, [], [photo]);
+  const corrupted = {
+    ...valid,
+    photos: [{ ...photo, plantId: "another-plant" }],
+  };
+
+  assert.equal(parseBackup(corrupted).backup, null);
+});
+
+test("v5 backup allows preserved orphan photo rows only when their plant record exists", () => {
+  const photo = {
+    id: "orphan-photo",
+    plantId: "plant-1",
+    mimeType: "image/png",
+    width: 1,
+    height: 1,
+    createdAt: "2026-07-22T10:00:00.000Z",
+    byteLength: 3,
+    dataBase64: "AQID",
+  };
+  const backup = createBackup([plant], undefined, [], [photo]);
+  assert.equal(parseBackup(backup).backup?.photos.length, 1);
+
+  const orphanWithUnknownPlant = {
+    ...backup,
+    photos: [{ ...photo, plantId: "missing-plant" }],
+  };
+  assert.equal(parseBackup(orphanWithUnknownPlant).backup, null);
+});
