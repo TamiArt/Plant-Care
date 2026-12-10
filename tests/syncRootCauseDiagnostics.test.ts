@@ -172,7 +172,7 @@ test("remote garden migration workflow is manually gated, identity-pinned, and f
   assert.match(workflow, /database_id = "4b4c5813-7736-4924-98fa-965912eb6319"/);
   assert.match(workflow, /database_name = "plantcare-db"/);
   assert.match(workflow, /database_id = "55937f6a-40ff-4cc9-bb5d-1ae53031e289"/);
-  assert.match(workflow, /only the Cloudflare system table _cf_KV exists/);
+  assert.match(workflow, /exactly the Cloudflare system table _cf_KV exists/);
   assert.match(workflow, /migrations apply plantcare-garden-data --remote/);
   assert.match(workflow, /SELECT name FROM d1_migrations ORDER BY id/);
   assert.doesNotMatch(workflow, /migrations apply plantcare-db --remote/);
