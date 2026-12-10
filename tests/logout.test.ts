@@ -18,7 +18,7 @@ test("logout clears every local garden store without deleting cloud data", () =>
   assert.doesNotMatch(clearLocalGarden, /fetch|\/api\/|syncGarden/);
 });
 
-test("application signs out before clearing local garden state", () => {
+test("application preserves an unclaimed or mismatched local garden when switching accounts", () => {
   const source = readFileSync("src/app/AppOverlays.tsx", "utf8");
   const logoutHandler = source.slice(
     source.indexOf("onLogout={async () =>"),
@@ -29,11 +29,13 @@ test("application signs out before clearing local garden state", () => {
   const signOut = logoutHandler.indexOf("await auth.logout()");
   const clearGarden = logoutHandler.indexOf("await garden.clearGarden()");
 
+  assert.match(logoutHandler, /const preserveLocalData = accountMismatch \|\| accountOwnershipNeedsConfirmation/);
+  assert.match(logoutHandler, /garden.syncStatus !== "synced" && !preserveLocalData/);
   assert.ok(protection > -1 && protection < signOut);
-  assert.match(logoutHandler, /garden.syncStatus !== "synced"/);
-  assert.match(logoutHandler, /локального IndexedDB/);
   assert.ok(signOut > -1);
   assert.ok(clearGarden > signOut);
+  assert.match(logoutHandler, /if \(!preserveLocalData\) \{/);
+  assert.match(logoutHandler, /await globalCareNotes\.clearLocalNotes\(\)/);
   assert.match(logoutHandler, /setTab\("home"\)/);
   assert.match(logoutHandler, /setDataSheetOpen\(false\)/);
 });
