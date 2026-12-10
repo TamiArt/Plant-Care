@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
-import { createBackup, createWateringSnapshots, mergeBackupPlants, parseBackup, serializeBackup } from "../src/features/backup/backup.ts";
+import { createBackup, createWateringSnapshots, mergeBackupPlants, parseBackup, serializeBackup, MAX_BACKUP_FILE_BYTES, validateBackupFileSize } from "../src/features/backup/backup.ts";
 import type { UserPlant } from "../src/features/garden/types.ts";
 import type { BackupGlobalNote } from "../src/features/backup/backup.ts";
 
@@ -391,4 +391,11 @@ test("legacy backup import preserves existing local photo Blobs", async () => {
   } finally {
     await clearLocalGarden();
   }
+});
+
+
+test("backup export and import share the same strict 100 MiB file-size limit", () => {
+  assert.doesNotThrow(() => validateBackupFileSize(MAX_BACKUP_FILE_BYTES));
+  assert.throws(() => validateBackupFileSize(MAX_BACKUP_FILE_BYTES + 1), /100 МБ/);
+  assert.throws(() => validateBackupFileSize(Number.NaN), /100 МБ/);
 });
