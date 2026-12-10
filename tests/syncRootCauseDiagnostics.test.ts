@@ -161,3 +161,24 @@ test("remote garden migration workflow is manually gated, identity-pinned, and f
   assert.match(workflow, /SELECT name FROM d1_migrations ORDER BY id/);
   assert.doesNotMatch(workflow, /migrations apply plantcare-db --remote/);
 });
+
+
+test("manual sync waits for the active pass and any queued follow-up before resolving", () => {
+  const source = readFileSync("src/features/garden/hooks/useGardenAutoSync.ts", "utf8");
+  assert.match(source, /activeSyncPromiseRef = useRef<Promise<AutoSyncResult> \| null>\(null\)/);
+  assert.match(source, /return activeSyncPromiseRef\.current/);
+  assert.match(source, /activeSyncPromiseRef\.current = syncPromise/);
+  assert.match(source, /while \(pendingRef\.current && canSync\)/);
+});
+
+test("backup import is not reported complete until plants, photo Blobs, and global notes are cloud-confirmed", () => {
+  const overlays = readFileSync("src/app/AppOverlays.tsx", "utf8");
+  const notes = readFileSync("src/app/components/GlobalNotesScreen.tsx", "utf8");
+  const photos = readFileSync("src/features/garden/sync/syncGarden.ts", "utf8");
+  assert.match(overlays, /await globalCareNotes\.syncCloud\(\)/);
+  assert.match(overlays, /const cloudSync = await syncNow\(\)/);
+  assert.match(overlays, /if \(!cloudSync\.ok\)/);
+  assert.match(notes, /return \{ notes, ready, error, addNote, updateNote, deleteNote, replaceNotes, clearLocalNotes, syncCloud \}/);
+  assert.match(photos, /await syncPhotos\(\s*confirmedPlants\s*\)/);
+  assert.match(photos, /findUnconfirmedPhotoReferences/);
+});
