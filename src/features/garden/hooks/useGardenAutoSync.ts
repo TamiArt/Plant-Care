@@ -66,7 +66,8 @@ export function useGardenAutoSync({
   const initialSyncStartedForUserRef = useRef<string | null>(null);
   const lastRefreshAttemptAtRef = useRef(0);
   const [readyUserId, setReadyUserId] = useState<string | null>(null);
-  const [accountMismatch, setAccountMismatch] = useState(false);\n  const [accountOwnershipNeedsConfirmation, setAccountOwnershipNeedsConfirmation] = useState(false);
+  const [accountMismatch, setAccountMismatch] = useState(false);
+  const [accountOwnershipNeedsConfirmation, setAccountOwnershipNeedsConfirmation] = useState(false);
   const previousChangeVersionRef = useRef(localChangeVersion);
   const [initialSyncReady, setInitialSyncReady] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
