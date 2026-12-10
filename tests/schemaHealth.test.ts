@@ -6,6 +6,7 @@ import {
   findLikelyD1Migrations,
   findMigrationLedgerConflicts,
   findMissingD1Columns,
+  isD1SchemaReady,
   findMissingD1Tables,
   findMissingAuthD1Tables,
   findPendingD1Migrations,
@@ -166,4 +167,23 @@ test("blocks migration execution for pending destructive 0002 or a detected ledg
 test("blocks migration execution when the migration ledger cannot be read", () => {
   assert.equal(shouldBlockMigrationExecution([], [], false), true);
   assert.equal(shouldBlockMigrationExecution([], [], true), false);
+});
+
+
+test("schema readiness requires complete physical schema and a fully applied migration ledger", () => {
+  const base = {
+    missingTables: [],
+    missingColumns: [],
+    missingTriggers: [],
+    unsafeTriggers: [],
+    migrationLedgerAvailable: true,
+    pendingMigrations: [],
+    migrationLedgerConflicts: [],
+  };
+  assert.equal(isD1SchemaReady(base), true);
+  assert.equal(isD1SchemaReady({ ...base, migrationLedgerAvailable: false }), false);
+  assert.equal(isD1SchemaReady({ ...base, pendingMigrations: ["0007_global_care_notes.sql"] }), false);
+  assert.equal(isD1SchemaReady({ ...base, migrationLedgerConflicts: ["ledger mismatch"] }), false);
+  assert.equal(isD1SchemaReady({ ...base, missingColumns: ["plants.photo_ids"] }), false);
+  assert.equal(isD1SchemaReady({ ...base, unsafeTriggers: ["cleanup_removed_plant_photos"] }), false);
 });
