@@ -306,3 +306,31 @@ Production health endpoint не удалось независимо прочит
 
 - A previously saved Library file `Вставленный текст(20261209-122829).txt` was inspected. It is backup format v2, exported 2026-12-06, contains 28 active plants and 2 global notes, but has no photo payload array, `photosIncluded`, `photosComplete`, or watering snapshots. The plants contain 34 distinct photo references.
 - This v2 file is not a full migration backup and must not be used as the cutover archive. Preserve it as a historical reference only. A fresh full v5 export from the phone is still required.
+
+---
+
+## Implementation status — 2026-12-10 follow-up audit
+
+### Fixed in the current branch
+
+- Push and pull now share one active-operation Promise. A push/import request arriving during a pull is queued, and the waiting caller does not resolve until the queued push is acknowledged.
+- Added behavioural tests for the pull → queued-push completion contract, including propagation of queued-push failure.
+- Backup parsing now rejects a photo whose `plantId` conflicts with the active plant that references its ID, and rejects orphan photo rows whose plant record does not exist. Unreferenced photo rows for existing plants remain preserved in the archive.
+- Full backup export estimates the pretty-printed JSON size, Base64 chunk overhead, photo metadata, and watering snapshots before allocating Base64 copies of all Blobs. The final serialized file-size guard remains in place.
+- Better Auth health inspection now checks the required login/session/account columns in `AUTH_DB`, including the password-hash column, in addition to checking required tables. Missing auth columns are returned in Worker diagnostics.
+- Production Worker deployment now requires a read-only preflight of both real production D1 databases before `wrangler deploy`: exact reviewed binding names/UUIDs, exact garden migration ledger, required app/auth tables and columns, and safe photo tombstone triggers.
+- The production migration preflight rejects unexpected schema objects, not only unexpected tables.
+- CI syntax-checks the production preflight script.
+- Corrected the logout warning so it no longer incorrectly claims that JSON backups omit binary photos.
+
+### Still requires external/user-controlled verification
+
+- A current full v5 phone archive must be exported and inspected. No code change can prove the actual phone's IndexedDB contents or recover missing Blobs.
+- The production secret `CLOUDFLARE_D1_API_TOKEN` must be added to the GitHub `production` Environment. The deployment workflow now deliberately blocks without it; do not paste the token into chat or commit it.
+- The Vercel Git deployment connection for this repository is currently not discoverable from the connected Vercel account. GitHub reports a failed Vercel status for the latest branch commit; this is an integration/deployment-check issue, not evidence of a successful or failed application build. Reconnect the Plant-Care repository/project if the Vercel check is required.
+- No remote D1 migration, production Worker deployment, phone import, desktop round-trip, or 24–48 hour observation has been performed.
+- The production cutover must still be performed only after the PR is merged and the full phone archive is verified. The old auth D1 and phone IndexedDB remain untouched.
+
+### Current acceptance rule
+
+The branch is ready for merge only after the latest CI run passes. Merge readiness does not mean production cutover is complete. After merge, production migration/deployment and real-device acceptance remain separate gated operations.
