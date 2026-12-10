@@ -135,7 +135,9 @@ test("manual production Worker deployment requires both D1 schemas to be ready",
 
 test("CI validates the full Wrangler migration sequence only against local D1", () => {
   const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
-  assert.match(workflow, /wrangler d1 migrations apply plantcare-db --local/);
-  assert.match(workflow, /wrangler d1 migrations list plantcare-db --local/);
-  assert.doesNotMatch(workflow, /wrangler d1 migrations apply plantcare-db --remote/);
+  assert.match(workflow, /wrangler d1 migrations apply plantcare-garden-data --local/);
+  assert.match(workflow, /wrangler d1 migrations list plantcare-garden-data --local/);
+  // plantcare-db is AUTH_DB and must never receive the garden migration chain.
+  assert.doesNotMatch(workflow, /wrangler d1 migrations (?:apply|list) plantcare-db/);
+  assert.doesNotMatch(workflow, /wrangler d1 migrations (?:apply|list) plantcare-garden-data --remote/);
 });
