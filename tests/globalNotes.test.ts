@@ -50,7 +50,7 @@ test("rejects malformed dates, empty content, and oversized note payloads", () =
 
 test("global notes client uses a real YYYY-MM-DD digit pattern for read, add and edit", () => {
   const source = readFileSync("src/app/components/GlobalNotesScreen.tsx", "utf8");
-  const validDatePattern = "/^\\\\d{4}-\\\\d{2}-\\\\d{2}$/";
+  const validDatePattern = String.raw`/^\d{4}-\d{2}-\d{2}$/`;
   assert.equal(source.split(validDatePattern).length - 1, 3);
-  assert.doesNotMatch(source, /\\\\\\\\d\{4\}/);
+  assert.equal(source.includes(String.raw`/^\\d{4}`), false);
 });
