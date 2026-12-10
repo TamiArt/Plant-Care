@@ -37,7 +37,7 @@ const requiredAppColumns = {
 const requiredAuthColumns = {
   user: ["id", "name", "email", "emailVerified", "createdAt", "updatedAt"],
   session: ["id", "expiresAt", "token", "createdAt", "updatedAt", "userId"],
-  account: ["id", "accountId", "providerId", "userId", "createdAt", "updatedAt"],
+  account: ["id", "accountId", "providerId", "userId", "password", "createdAt", "updatedAt"],
   verification: ["id", "identifier", "value", "expiresAt", "createdAt", "updatedAt"],
 };
 
