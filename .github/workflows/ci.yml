@@ -40,6 +40,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Syntax-check the read-only production D1 preflight
+        run: node --check scripts/verify-production-d1-preflight.mjs
+
       - name: Run tests and build
         run: npm run check
 
