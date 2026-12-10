@@ -302,3 +302,7 @@ Production health endpoint не удалось независимо прочит
 6. On the phone, import the verified archive while signed in to the existing account. The UI now waits for server confirmation of garden/photo and global-note sync; if it fails, local restored data remains intact.
 7. On desktop, sign in to the same account and verify plant IDs/counts, all care histories, notes/tombstones, and opening actual photos. Then perform one desktop edit and one phone edit and confirm both directions.
 8. Observe sync for at least 24–48 hours. Keep the old D1 and original phone IndexedDB unchanged throughout; do not perform rollback by simply switching DB bindings.
+### Prior Library archive audit (not eligible for cutover)
+
+- A previously saved Library file `Вставленный текст(20261209-122829).txt` was inspected. It is backup format v2, exported 2026-12-06, contains 28 active plants and 2 global notes, but has no photo payload array, `photosIncluded`, `photosComplete`, or watering snapshots. The plants contain 34 distinct photo references.
+- This v2 file is not a full migration backup and must not be used as the cutover archive. Preserve it as a historical reference only. A fresh full v5 export from the phone is still required.
