@@ -340,16 +340,31 @@ export async function createFullBackup(
   // the binary data and otherwise exhaust mobile browser memory before the
   // final 100 MiB download guard runs.
   const encoder = new TextEncoder();
-  const metadataBytes = encoder.encode(JSON.stringify({ plants, settings, globalNotes })).byteLength;
+  const estimatedAt = new Date().toISOString();
+  const metadataBytes = encoder.encode(JSON.stringify({
+    app: "plantcare",
+    version: BACKUP_VERSION,
+    exportedAt: estimatedAt,
+    settings: normalizeSettings(settings),
+    plants,
+    photos: [],
+    photosIncluded: true,
+    photosComplete: true,
+    wateringSnapshots: createWateringSnapshots(plants, estimatedAt),
+    globalNotes,
+  }, null, 2)).byteLength;
   const estimatedPhotoBytes = photos.reduce((total, photo) => {
     const base64Bytes = 4 * Math.ceil(photo.blob.size / 3);
-    const chunkOverhead = 3 * Math.ceil(base64Bytes / PHOTO_BASE64_CHUNK_SIZE);
+    const chunkCount = Math.ceil(base64Bytes / PHOTO_BASE64_CHUNK_SIZE);
+    // Each pretty-printed JSON chunk also costs quotes, comma/newline and
+    // indentation; budget conservatively before allocating the Base64 strings.
+    const chunkOverhead = 12 * chunkCount + 16;
     const photoMetadataBytes = encoder.encode(JSON.stringify({
       id: photo.id, plantId: photo.plantId, mimeType: photo.mimeType,
       width: photo.width, height: photo.height, createdAt: photo.createdAt,
       byteLength: photo.blob.size,
-    })).byteLength;
-    return total + base64Bytes + chunkOverhead + photoMetadataBytes + 8;
+    }, null, 2)).byteLength;
+    return total + base64Bytes + chunkOverhead + photoMetadataBytes + 32;
   }, 0);
   validateBackupFileSize(metadataBytes + estimatedPhotoBytes + 4096);
 
