@@ -53,7 +53,7 @@ export function useGardenAutoSync({
   refreshFromCloud,
 }: UseGardenAutoSyncOptions) {
   const runningRef = useRef(false);
-  const activeSyncPromiseRef = useRef<Promise<AutoSyncResult> | null>(null);
+  // Shared promise for either an active push or pull. Callers must await the\n  // actual operation and any push queued while a pull was in progress.\n  const activeOperationPromiseRef = useRef<Promise<AutoSyncResult> | null>(null);
   const pendingRef = useRef(false);
   const needsPushRef = useRef(false);
   const initializedUserRef = useRef<string | null>(null);
@@ -113,7 +113,7 @@ export function useGardenAutoSync({
       logGardenSync("orchestrator.push-queued", { reason: "another-sync-is-running" });
       // A caller waiting for import confirmation must await the active pass,
       // including the queued follow-up, rather than receiving a false success.
-      return activeSyncPromiseRef.current ?? {
+      return activeOperationPromiseRef.current ?? {
         ok: false,
         error: "Синхронизация уже выполняется; подтверждение результата пока недоступно.",
       };
@@ -149,13 +149,13 @@ export function useGardenAutoSync({
       }, result.ok ? "info" : "error");
       return result;
     })();
-    activeSyncPromiseRef.current = syncPromise;
+    activeOperationPromiseRef.current = syncPromise;
 
     try {
       return await syncPromise;
     } finally {
       runningRef.current = false;
-      activeSyncPromiseRef.current = null;
+      if (activeOperationPromiseRef.current === syncPromise) {\n        activeOperationPromiseRef.current = null;\n      }
     }
   }, [
     accountMismatch,
@@ -180,39 +180,55 @@ export function useGardenAutoSync({
       return { ok: false, error: "Синхронизация пока недоступна." };
     }
 
-    // A full push already includes a fresh server snapshot. Avoid overlapping
-    // reads/writes; local mutations queue a full sync through runSync.
+    // A full push already includes a fresh server snapshot. If any operation
+    // is active, share its promise instead of reporting a premature failure.
     if (runningRef.current) {
-      logGardenSync("orchestrator.pull-skipped", { reason: "another-sync-is-running" }, "warn");
-      return { ok: false, error: "Синхронизация уже выполняется." };
+      logGardenSync("orchestrator.pull-joined-active-operation");
+      return activeOperationPromiseRef.current ?? {
+        ok: false,
+        error: "Синхронизация уже выполняется; результат пока недоступен.",
+      };
     }
 
     runningRef.current = true;
     const startedAt = Date.now();
     logGardenSync("orchestrator.pull.started", { trigger: "focus-visibility-or-periodic" });
-    try {
-      const result = await refreshFromCloud();
-      logGardenSync(result.ok ? "orchestrator.pull.completed" : "orchestrator.pull.failed", {
-        durationMs: Date.now() - startedAt,
-        syncedAt: result.syncedAt ?? null,
-        error: result.error ?? null,
-      }, result.ok ? "info" : "error");
-      if (result.syncedAt) {
-        setLastSyncedAt(result.syncedAt);
-        try {
-          await setMetaValue(lastSyncMetaKey(userId), result.syncedAt);
-        } catch {
-          // The server refresh succeeded; local timestamp is only a hint.
+    const refreshPromise = (async (): Promise<AutoSyncResult> => {
+      let result: AutoSyncResult = { ok: false, error: "Не удалось обновить сад из облака." };
+      try {
+        result = await refreshFromCloud();
+        logGardenSync(result.ok ? "orchestrator.pull.completed" : "orchestrator.pull.failed", {
+          durationMs: Date.now() - startedAt,
+          syncedAt: result.syncedAt ?? null,
+          error: result.error ?? null,
+        }, result.ok ? "info" : "error");
+        if (result.syncedAt) {
+          setLastSyncedAt(result.syncedAt);
+          try {
+            await setMetaValue(lastSyncMetaKey(userId), result.syncedAt);
+          } catch {
+            // The server refresh succeeded; local timestamp is only a hint.
+          }
+        }
+      } finally {
+        runningRef.current = false;
+        if (activeOperationPromiseRef.current === refreshPromise) {
+          activeOperationPromiseRef.current = null;
         }
       }
-      return result;
-    } finally {
-      runningRef.current = false;
-      if (pendingRef.current) {
+
+      // A local mutation/import may have arrived during the pull. Do not let
+      // the waiting caller resolve until the queued push is acknowledged.
+      if (pendingRef.current && canSync) {
         pendingRef.current = false;
-        void runSync();
+        const queuedPush = await runSync();
+        if (!queuedPush.ok) return queuedPush;
+        return queuedPush;
       }
-    }
+      return result;
+    })();
+    activeOperationPromiseRef.current = refreshPromise;
+    return refreshPromise;
   }, [accountMismatch, authLoading, canSync, gardenLoading, readyUserId, refreshFromCloud, runSync, userId]);
 
   useEffect(() => {
