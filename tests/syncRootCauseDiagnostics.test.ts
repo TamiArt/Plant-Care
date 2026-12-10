@@ -138,6 +138,21 @@ test("manual production Worker deployment requires both D1 schemas to be ready",
   assert.match(workflow, /do not import data or enable user sync/);
 });
 
+test("production Worker deployment performs a read-only two-D1 preflight before deploy", () => {
+  const workflow = readFileSync(".github/workflows/deploy-production-worker.yml", "utf8");
+  const verifier = readFileSync("scripts/verify-production-d1-preflight.mjs", "utf8");
+  const preflightIndex = workflow.indexOf("scripts/verify-production-d1-preflight.mjs");
+  const deployIndex = workflow.indexOf("npx wrangler deploy --config worker/wrangler.toml");
+  assert.ok(preflightIndex >= 0 && deployIndex > preflightIndex);
+  assert.match(workflow, /CLOUDFLARE_D1_API_TOKEN/);
+  assert.match(verifier, /SELECT name FROM d1_migrations ORDER BY id/);
+  assert.match(verifier, /pragma_table_info/);
+  assert.match(verifier, /requiredAuthColumns/);
+  assert.match(verifier, /mark_removed_plant_photos/);
+  assert.match(verifier, /cleanup_replaced_plant_photo/);
+  assert.doesNotMatch(verifier, /INSERT INTO|UPDATE |DELETE FROM|DROP TABLE|migrations apply/i);
+});
+
 
 test("CI validates the full Wrangler migration sequence only against local D1", () => {
   const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
