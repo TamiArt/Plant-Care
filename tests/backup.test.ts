@@ -525,7 +525,7 @@ test("complete v5 archive can be restored idempotently into an existing desktop 
   }
 });
 
-test("complete archive repairs an invalid existing photo Blob without deleting other local photos", async () => {
+test("complete archive repairs referenced photos and removes stale unreferenced Blobs", async () => {
   const { getGardenDb } = await import("../src/features/garden/repository/gardenDb.ts");
   const { clearLocalGarden, getAllPlantPhotos, importGardenBackup } = await import(
     "../src/features/garden/repository/gardenRepository.ts"
