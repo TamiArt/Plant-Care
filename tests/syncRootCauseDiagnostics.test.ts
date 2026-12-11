@@ -135,7 +135,7 @@ test("manual production Worker deployment requires both D1 schemas to be ready",
   assert.match(workflow, /result\.pendingMigrations\.length !== 0/);
   assert.match(workflow, /result\.migrationLedgerConflicts\.length !== 0/);
   assert.match(workflow, /result\.migrationExecutionBlocked !== false/);
-  assert.match(workflow, /do not import data or enable (?:user )?sync/);
+  assert.match(workflow, /do not import data or enable (?:user )?sync/i);
 });
 
 test("production Worker deployment performs a read-only two-D1 preflight before deploy", () => {
