@@ -95,7 +95,7 @@ test("production D1 preflight is read-only and checks the exact split database t
   assert.match(script, /pragma_table_info/);
   assert.doesNotMatch(script, /migrations apply|INSERT INTO|UPDATE [a-z_]+ SET|DELETE FROM|CREATE TABLE|DROP TABLE|ALTER TABLE/i);
   assert.match(script, /authGardenTables.length > 0/);
-  assert.match(script, /process.argv.includes("--allow-empty-garden")/);
+  assert.match(script, /process\.argv\.includes\("--allow-empty-garden"\)/);
   assert.match(script, /gardenIsEmpty/);
   assert.match(script, /only Cloudflare _cf_KV exists/);
 });

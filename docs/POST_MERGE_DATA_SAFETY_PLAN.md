@@ -52,7 +52,7 @@ Produce a validation report before any import or production database write. If a
 - [x] Ensure care histories and photo tombstones merge as unions and cannot be lost by stale snapshots; the Worker re-reads persisted state and returns retryable HTTP 409 if convergence is not confirmed after bounded attempts.
 - [x] Ensure deleted plants/photos cannot be resurrected by an older or future-dated snapshot; deletion tombstones win over active snapshots regardless of client clock skew, and deleted photo IDs cannot be uploaded again.
 - [x] Give plant metadata, photo gallery metadata, Blob transfer and global notes separate request/acknowledgement paths; a photo membership mismatch stops Blob transfer and reports the exact unresolved references.
-- [x] Ensure partial photo failures remain retryable without claiming the entire garden is synced; all eligible photos are attempted, any failed item fails the batch, and transient PUT/network failures receive up to three bounded attempts.
+- [x] Ensure partial photo failures remain retryable without claiming the entire garden is synced; all eligible photos are attempted, any failed item fails the batch, and transient plant-sync and photo-PUT/network failures receive up to three bounded attempts.
 - [x] Add deterministic tests for duplicate photo uploads, stale/deleted photo conflicts, concurrent history/tombstone merges and retryable sync conflicts; retries are limited to transient transport/server errors, not ownership or validation conflicts.
 - [ ] Complete a live two-device round-trip test and an isolated D1-backed endpoint integration test after the production schema and Worker are safely available; current unit tests and isolated migration-chain validation do not replace this acceptance test.
 
