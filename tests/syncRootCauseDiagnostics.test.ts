@@ -231,8 +231,8 @@ test("production garden migration validates both D1 databases before remote writ
   const remotePreflight = workflow.indexOf("verify-production-d1-preflight.mjs --allow-empty-garden");
   const remoteApply = workflow.indexOf("migrations apply plantcare-garden-data --remote");
   assert.ok(localApply >= 0 && localBehaviorCheck > localApply);
-  assert.match(ci, /verify-photo-tombstone-migration\\.mjs --local/);
-  assert.match(ci, /node --check scripts\\/verify-photo-tombstone-migration\\.mjs/);
+  assert.match(ci, /verify-photo-tombstone-migration\.mjs --local/);
+  assert.match(ci, /node --check scripts\/verify-photo-tombstone-migration\.mjs/);
   assert.ok(remotePreflight >= 0 && remoteApply > remotePreflight);
   assert.match(workflow, /ref: \$\{\{ github\.ref \}\}/);
   assert.match(preflight, /requiredAuthColumns/);
