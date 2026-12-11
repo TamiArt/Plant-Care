@@ -19,10 +19,14 @@ This plan separates code readiness from production readiness. A passing CI run d
 - [x] Include legacy unscoped global notes in the ownership-confirmation decision.
 - [x] Preserve local plants, photos, notes and owner marker when leaving an unclaimed or mismatched account.
 - [x] Require loaded global notes before syncCloud() reports success.
-- [x] Block full backup export while global notes are still loading.
+- [x] Do not mark notes ready when an IndexedDB read fails.
+- [x] Block note edits/imports and full backup export while the local notes snapshot is loading.
+- [x] Keep edits/imported notes in local-only storage until account ownership is confirmed.
+- [x] Prevent note save/import operations from writing to another account before ownership confirmation.
 - [x] Require cloud acknowledgement of global notes before a normal logout can clear local data.
-- [x] Add regression tests for the guards above.
-- [ ] Run full CI and repair all failures.
+- [x] Extract the logout sequence into a testable safety function with fail-closed behavior.
+- [x] Test sync failure, slow note loading, cloud acknowledgement failure, auth logout failure, account mismatch, and cleanup failures.
+- [x] Run full CI, production frontend/Worker checks, build and isolated local D1 migration validation (281 tests passed, 0 failed).
 
 ## Phase 2 — Inspect and validate the phone archive
 
