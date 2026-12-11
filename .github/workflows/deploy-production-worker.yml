@@ -1,13 +1,13 @@
 name: Deploy production Cloudflare Worker
 
-# Production Worker deployments are intentionally manual, matching the existing
-# Wrangler-based deployment shown in the Cloudflare dashboard. Routine pushes
-# must never attempt a production deployment or require Cloudflare credentials.
+# Production Worker deployments are intentionally manual. The workflow uses
+# the exact selected branch/ref so a reviewed recovery branch can be deployed
+# without merging it into main first.
 on:
   workflow_dispatch:
     inputs:
       confirm_production_deploy:
-        description: "I confirm deployment of the current main Worker to production"
+        description: "I confirm deployment of the Worker from the selected branch/ref to production"
         required: true
         default: false
         type: boolean
@@ -25,10 +25,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Check out main
+      - name: Check out selected branch/ref
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -45,13 +45,12 @@ jobs:
       - name: Validate the complete migration chain against isolated local garden D1
         run: |
           npx wrangler d1 migrations apply plantcare-garden-data --local --config worker/wrangler.toml
+          node scripts/verify-photo-tombstone-migration.mjs --local
           npx wrangler d1 migrations list plantcare-garden-data --local --config worker/wrangler.toml
 
   deploy:
     name: Deploy production Worker
     needs: validate
-    # Always start this job so a failed validation is reported as an explicit
-    # deployment block rather than GitHub marking the whole job as Skipped.
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -62,12 +61,12 @@ jobs:
       VALIDATION_RESULT: ${{ needs.validate.result }}
       CONFIRM_PRODUCTION_DEPLOY: ${{ inputs.confirm_production_deploy }}
     steps:
-      - name: Check out main
+      - name: Check out selected branch/ref
         id: checkout
         if: ${{ always() }}
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
 
       - name: Set up Node.js
         id: setup-node
@@ -86,15 +85,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Manual dispatch is deliberately non-deploying unless explicitly confirmed.
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$CONFIRM_PRODUCTION_DEPLOY" != "true" ]]; then
-            echo "Production deployment was not confirmed. Validation completed; no production changes were made."
+            echo "Production deployment was not confirmed. No production changes were made."
             echo "No deployment was requested." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
           if [[ "${{ steps.checkout.outcome }}" != "success" ]]; then
-            echo "::error title=Deployment blocked::Could not check out the main branch."
+            echo "::error title=Deployment blocked::Could not check out the selected branch/ref."
             exit 1
           fi
           if [[ "${{ steps.setup-node.outcome }}" != "success" ]]; then
@@ -102,30 +100,26 @@ jobs:
             exit 1
           fi
           if [[ "$VALIDATION_RESULT" != "success" ]]; then
-            echo "::error title=Deployment blocked::The validation job did not succeed (result: $VALIDATION_RESULT). See the validation job for the original failure."
+            echo "::error title=Deployment blocked::The validation job did not succeed (result: $VALIDATION_RESULT)."
             exit 1
           fi
 
           if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
             echo "::error title=Missing Cloudflare secret::Add CLOUDFLARE_API_TOKEN to Settings > Environments > production > Environment secrets."
-            echo "Required action: add CLOUDFLARE_API_TOKEN to the production Environment secrets, then rerun this workflow."
             exit 1
           fi
           if [[ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]]; then
             echo "::error title=Missing Cloudflare secret::Add CLOUDFLARE_ACCOUNT_ID to Settings > Environments > production > Environment secrets."
-            echo "Required action: add CLOUDFLARE_ACCOUNT_ID to the production Environment secrets, then rerun this workflow."
             exit 1
           fi
           if [[ -z "${CLOUDFLARE_D1_API_TOKEN:-}" ]]; then
-            echo "::error title=Missing Cloudflare D1 secret::Add CLOUDFLARE_D1_API_TOKEN with read access to both production D1 databases (D1 Edit is sufficient) before deployment."
+            echo "::error title=Missing Cloudflare D1 secret::Add CLOUDFLARE_D1_API_TOKEN with read access to both production D1 databases (D1 Edit is sufficient)."
             exit 1
           fi
 
           npm ci
 
-          # Inspect both real production D1 databases read-only BEFORE changing
-          # the Worker version or its bindings. A post-deploy health check alone
-          # is too late to prevent routing users to an incomplete database.
+          # Verify both production databases read-only before changing Worker.
           CLOUDFLARE_API_TOKEN="$CLOUDFLARE_D1_API_TOKEN" node scripts/verify-production-d1-preflight.mjs
 
           npx wrangler deploy --dry-run --config worker/wrangler.toml
@@ -144,10 +138,7 @@ jobs:
               }
               if (result.ok !== true || result.database !== true || result.workerBuild !== "account-sync-auth-db-global-notes-v1") {
                 console.error("Production Worker deployment verification failed:", JSON.stringify({
-                  ok: result.ok,
-                  database: result.database,
-                  workerBuild: result.workerBuild,
-                  expectedWorkerBuild: "account-sync-auth-db-global-notes-v1"
+                  ok: result.ok, database: result.database, workerBuild: result.workerBuild
                 }));
                 process.exit(1);
               }
@@ -156,16 +147,12 @@ jobs:
                   !Array.isArray(result.pendingMigrations) || result.pendingMigrations.length !== 0 ||
                   !Array.isArray(result.migrationLedgerConflicts) || result.migrationLedgerConflicts.length !== 0 ||
                   result.migrationExecutionBlocked !== false) {
-                console.error("Production Worker deployed, but one or both D1 schemas or the app migration ledger are incomplete. Treat this rollout as FAILED; do not import data or enable user sync.");
+                console.error("Worker deployed, but one or both D1 schemas or the migration ledger are incomplete. Do not import data or enable sync.");
                 console.error(JSON.stringify({
-                  appSchemaReady: result.appSchemaReady,
-                  authSchemaReady: result.authSchemaReady,
-                  authMissingTables: result.authMissingTables,
-                  authMissingColumns: result.authMissingColumns,
-                  missingTables: result.missingTables,
-                  missingColumns: result.missingColumns,
-                  missingTriggers: result.missingTriggers,
-                  unsafeTriggers: result.unsafeTriggers,
+                  appSchemaReady: result.appSchemaReady, authSchemaReady: result.authSchemaReady,
+                  authMissingTables: result.authMissingTables, authMissingColumns: result.authMissingColumns,
+                  missingTables: result.missingTables, missingColumns: result.missingColumns,
+                  missingTriggers: result.missingTriggers, unsafeTriggers: result.unsafeTriggers,
                   migrationLedgerAvailable: result.migrationLedgerAvailable,
                   pendingMigrations: result.pendingMigrations,
                   migrationLedgerConflicts: result.migrationLedgerConflicts,
