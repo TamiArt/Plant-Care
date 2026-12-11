@@ -300,6 +300,23 @@ export async function importGardenBackup(
       }
     }
 
+    if (photosComplete) {
+      // A complete archive defines the full active gallery photo set.
+      // Remove stale/orphaned Blobs left by earlier imports or local deletions.
+      const restoredPlants = await plantStore.getAll();
+      const referencedPhotoIds = new Set(
+        restoredPlants
+          .filter(plant => plant.deletedAt === null)
+          .flatMap(plant => getPlantPhotoIds(plant)),
+      );
+      const storedPhotos = await photoStore.getAll();
+      for (const photo of storedPhotos) {
+        if (!referencedPhotoIds.has(photo.id)) {
+          await photoStore.delete(photo.id);
+        }
+      }
+    }
+
     await transaction.done;
     return { importedPlantCount, importedPhotoCount };
   } catch (error) {
