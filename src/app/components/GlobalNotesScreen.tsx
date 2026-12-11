@@ -85,7 +85,9 @@ export function useGlobalCareNotes(
   }, [userId]);
 
   const syncCloud = useCallback(async (): Promise<boolean> => {
-    if (!userId || !accountReady || accountMismatch) return false;
+    // Never report success or clear local data until the account-scoped note
+    // snapshot has finished loading from IndexedDB and the cloud.
+    if (!userId || !accountReady || !ready || accountMismatch) return false;
     try {
       const [localValue, remote] = await Promise.all([
         getMetaValue<unknown>(storageKey),
@@ -103,7 +105,7 @@ export function useGlobalCareNotes(
       setError(cause instanceof Error ? cause.message : "Не удалось синхронизировать общие заметки.");
       return false;
     }
-  }, [accountMismatch, accountReady, storageKey, userId]);
+  }, [accountMismatch, accountReady, ready, storageKey, userId]);
 
   useEffect(() => {
     let active = true;
