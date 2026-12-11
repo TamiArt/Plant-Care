@@ -231,13 +231,13 @@ test("production garden migration validates both D1 databases before remote writ
   const remoteApply = workflow.indexOf("migrations apply plantcare-garden-data --remote");
   assert.ok(localApply >= 0 && localBehaviorCheck > localApply);
   assert.ok(remotePreflight >= 0 && remoteApply > remotePreflight);
-  assert.match(workflow, /ref: \\$\\{\\{ github\\.ref \\}\\}/);
+  assert.match(workflow, /ref: \$\{\{ github\.ref \}\}/);
   assert.match(preflight, /requiredAuthColumns/);
   assert.match(preflight, /AUTH_DB unexpectedly contains garden tables/);
   assert.match(preflight, /gardenIsEmpty/);
   assert.match(tombstoneCheck, /const mode = "--local"/);
   assert.match(tombstoneCheck, /mark_removed_plant_photos/);
-  assert.match(tombstoneCheck, /rows\\[0\\]\\.deleted_at/);
-  assert.match(tombstoneCheck, /rows\\[0\\]\\.blob_bytes/);
+  assert.match(tombstoneCheck, /rows\[0\]\.deleted_at/);
+  assert.match(tombstoneCheck, /rows\[0\]\.blob_bytes/);
   assert.doesNotMatch(tombstoneCheck, /"--remote"/);
 });
