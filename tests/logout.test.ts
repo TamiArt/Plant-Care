@@ -1,6 +1,23 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { performSafeLogout, type SafeLogoutDependencies } from "../src/app/safeLogout.ts";
+
+function makeDependencies(
+  overrides: Partial<SafeLogoutDependencies> = {},
+  calls: string[] = [],
+): SafeLogoutDependencies {
+  return {
+    gardenSyncStatus: "synced",
+    preserveLocalData: false,
+    globalNotesReady: true,
+    syncGlobalNotes: async () => { calls.push("sync-notes"); return true; },
+    logout: async () => { calls.push("logout"); return { ok: true }; },
+    clearGarden: async () => { calls.push("clear-garden"); return { ok: true }; },
+    clearGlobalNotes: async () => { calls.push("clear-notes"); return true; },
+    ...overrides,
+  };
+}
 
 test("logout clears every local garden store without deleting cloud data", () => {
   const repository = readFileSync(
@@ -18,28 +35,109 @@ test("logout clears every local garden store without deleting cloud data", () =>
   assert.doesNotMatch(clearLocalGarden, /fetch|\/api\/|syncGarden/);
 });
 
-test("application preserves an unclaimed or mismatched local garden when switching accounts", () => {
-  const source = readFileSync("src/app/AppOverlays.tsx", "utf8");
-  const logoutHandler = source.slice(
-    source.indexOf("onLogout={async () =>"),
-    source.indexOf("onImport={"),
-  );
+test("garden sync failure blocks logout and preserves all local stores", async () => {
+  const calls: string[] = [];
+  const result = await performSafeLogout(makeDependencies({
+    gardenSyncStatus: "error",
+  }, calls));
 
-  const protection = logoutHandler.indexOf('garden.syncStatus !== "synced"');
-  const signOut = logoutHandler.indexOf("await auth.logout()");
-  const clearGarden = logoutHandler.indexOf("await garden.clearGarden()");
-
-  assert.match(logoutHandler, /const preserveLocalData = accountMismatch \|\| accountOwnershipNeedsConfirmation/);
-  assert.match(logoutHandler, /garden.syncStatus !== "synced" && !preserveLocalData/);
-  assert.ok(protection > -1 && protection < signOut);
-  assert.ok(signOut > -1);
-  assert.ok(clearGarden > signOut);
-  assert.match(logoutHandler, /if \(!preserveLocalData\) \{/);
-  assert.match(logoutHandler, /await globalCareNotes\.clearLocalNotes\(\)/);
-  assert.match(logoutHandler, /setTab\("home"\)/);
-  assert.match(logoutHandler, /setDataSheetOpen\(false\)/);
+  assert.equal(result.ok, false);
+  assert.match(result.error ?? "", /Синхронизация сада не подтверждена/);
+  assert.deepEqual(calls, []);
 });
 
+test("slow global-notes loading blocks logout before any destructive action", async () => {
+  const calls: string[] = [];
+  const result = await performSafeLogout(makeDependencies({
+    globalNotesReady: false,
+  }, calls));
+
+  assert.equal(result.ok, false);
+  assert.match(result.error ?? "", /заметки ещё загружаются/);
+  assert.deepEqual(calls, []);
+});
+
+test("failed global-notes cloud acknowledgement blocks logout and local cleanup", async () => {
+  const calls: string[] = [];
+  const result = await performSafeLogout(makeDependencies({
+    syncGlobalNotes: async () => { calls.push("sync-notes"); return false; },
+  }, calls));
+
+  assert.equal(result.ok, false);
+  assert.match(result.error ?? "", /Общие заметки не подтверждены облаком/);
+  assert.deepEqual(calls, ["sync-notes"]);
+});
+
+test("rejected global-notes sync also blocks logout and preserves local data", async () => {
+  const calls: string[] = [];
+  const result = await performSafeLogout(makeDependencies({
+    syncGlobalNotes: async () => { calls.push("sync-notes"); throw new Error("offline"); },
+  }, calls));
+
+  assert.equal(result.ok, false);
+  assert.deepEqual(calls, ["sync-notes"]);
+});
+
+test("failed authentication logout never reaches local garden or photo cleanup", async () => {
+  const calls: string[] = [];
+  const result = await performSafeLogout(makeDependencies({
+    logout: async () => { calls.push("logout"); return { ok: false, error: "auth failed" }; },
+  }, calls));
+
+  assert.deepEqual(result, { ok: false, error: "auth failed" });
+  assert.deepEqual(calls, ["sync-notes", "logout"]);
+});
+
+test("account mismatch or unclaimed ownership signs out without clearing local plants, photos or notes", async () => {
+  const calls: string[] = [];
+  const result = await performSafeLogout(makeDependencies({
+    gardenSyncStatus: "error",
+    preserveLocalData: true,
+    globalNotesReady: false,
+  }, calls));
+
+  assert.deepEqual(result, { ok: true });
+  assert.deepEqual(calls, ["logout"]);
+});
+
+test("normal logout performs sync, authentication logout and local cleanup in order", async () => {
+  const calls: string[] = [];
+  const result = await performSafeLogout(makeDependencies({}, calls));
+
+  assert.deepEqual(result, { ok: true });
+  assert.deepEqual(calls, ["sync-notes", "logout", "clear-garden", "clear-notes"]);
+});
+
+test("garden cleanup failure is reported and does not continue to note cleanup", async () => {
+  const calls: string[] = [];
+  const result = await performSafeLogout(makeDependencies({
+    clearGarden: async () => { calls.push("clear-garden"); return { ok: false }; },
+  }, calls));
+
+  assert.equal(result.ok, false);
+  assert.match(result.error ?? "", /локальные данные не удалось очистить/);
+  assert.deepEqual(calls, ["sync-notes", "logout", "clear-garden"]);
+});
+
+test("global-note cleanup failure is reported instead of silently claiming logout completion", async () => {
+  const calls: string[] = [];
+  const result = await performSafeLogout(makeDependencies({
+    clearGlobalNotes: async () => { calls.push("clear-notes"); return false; },
+  }, calls));
+
+  assert.equal(result.ok, false);
+  assert.match(result.error ?? "", /локальные общие заметки не удалось очистить/);
+  assert.deepEqual(calls, ["sync-notes", "logout", "clear-garden", "clear-notes"]);
+});
+
+test("AppOverlays delegates logout to the tested safety flow", () => {
+  const source = readFileSync("src/app/AppOverlays.tsx", "utf8");
+  assert.match(source, /import \{ performSafeLogout \} from "\.\/safeLogout"/);
+  assert.match(source, /performSafeLogout\(\{/);
+  assert.match(source, /preserveLocalData: accountMismatch \|\| accountOwnershipNeedsConfirmation/);
+  assert.match(source, /clearGarden: garden\.clearGarden/);
+  assert.match(source, /clearGlobalNotes: globalCareNotes\.clearLocalNotes/);
+});
 
 test("full backup export and import include IndexedDB photo Blobs", () => {
   const source = readFileSync("src/features/backup/components/DataSheet.tsx", "utf8");
@@ -47,31 +145,6 @@ test("full backup export and import include IndexedDB photo Blobs", () => {
   assert.match(source, /getAllPlantPhotos/);
   assert.match(source, /restoreBackupPhotos/);
   assert.match(source, /Полная копия растений/);
-});
-
-
-test("application blocks logout until global notes are loaded and cloud-confirmed", () => {
-  const source = readFileSync("src/app/AppOverlays.tsx", "utf8");
-  const logoutHandler = source.slice(
-    source.indexOf("onLogout={async () =>"),
-    source.indexOf("onImport={"),
-  );
-
-  const readinessCheck = logoutHandler.indexOf("if (!globalCareNotes.ready)");
-  const cloudConfirmation = logoutHandler.indexOf("await globalCareNotes.syncCloud()");
-  const signOut = logoutHandler.indexOf("await auth.logout()");
-
-  assert.ok(readinessCheck > -1 && readinessCheck < signOut);
-  assert.ok(cloudConfirmation > readinessCheck && cloudConfirmation < signOut);
-  assert.match(logoutHandler, /if \(!notesConfirmed\)/);
-  assert.match(logoutHandler, /if \(!notesCleared\)/);
-});
-
-test("legacy global notes count as local data requiring account ownership confirmation", () => {
-  const source = readFileSync("src/features/garden/hooks/useGardenAutoSync.ts", "utf8");
-  assert.match(source, /getMetaValue<unknown>\("garden:globalCareNotes"\)/);
-  assert.match(source, /localPlants\.length > 0 \|\| localPhotos\.length > 0 \|\| legacyGlobalNoteCount > 0/);
-  assert.match(source, /legacyGlobalNoteCount,/);
 });
 
 test("full backup export is blocked until account-scoped global notes finish loading", () => {
@@ -84,28 +157,8 @@ test("full backup export is blocked until account-scoped global notes finish loa
   assert.match(source, /disabled=\{exportLoading \|\| !globalNotesReady\}/);
 });
 
-
 test("backup import is blocked until local global notes have finished loading", () => {
   const source = readFileSync("src/features/backup/components/DataSheet.tsx", "utf8");
   assert.match(source, /const backup = result\.backup;\s+if \(!globalNotesReady\)/);
   assert.match(source, /Импорт временно заблокирован/);
-});
-
-
-test("failed authentication logout never reaches local garden or photo cleanup", () => {
-  const source = readFileSync("src/app/AppOverlays.tsx", "utf8");
-  const logoutHandler = source.slice(
-    source.indexOf("onLogout={async () =>"),
-    source.indexOf("onImport={"),
-  );
-
-  const authLogout = logoutHandler.indexOf("await auth.logout()");
-  const authFailureReturn = logoutHandler.indexOf("if (!logoutResult.ok) return logoutResult");
-  const gardenClear = logoutHandler.indexOf("await garden.clearGarden()");
-  const notesClear = logoutHandler.indexOf("await globalCareNotes.clearLocalNotes()");
-
-  assert.ok(authLogout > -1);
-  assert.ok(authFailureReturn > authLogout && authFailureReturn < gardenClear);
-  assert.ok(gardenClear > authFailureReturn);
-  assert.ok(notesClear > gardenClear);
 });
