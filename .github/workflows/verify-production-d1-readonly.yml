@@ -1,0 +1,53 @@
+name: Verify production D1 schemas (read-only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plant-care-production-d1-readonly-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Read-only production schema verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check out selected branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Verify dedicated D1 read credentials are configured
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "::error::Add CLOUDFLARE_D1_API_TOKEN to the production Environment secrets. Use a token with D1 Read permission only."; exit 1; }
+          test -n "${CLOUDFLARE_ACCOUNT_ID:-}" || { echo "::error::Add CLOUDFLARE_ACCOUNT_ID to the production Environment secrets."; exit 1; }
+
+      - name: Inspect both D1 schemas without changing data
+        run: node scripts/verify-production-d1-preflight.mjs
+
+      - name: Summarize read-only result
+        if: always()
+        run: |
+          {
+            echo "### Production D1 read-only preflight"
+            echo "- Garden database inspected: plantcare-garden-data (4b4c5813-7736-4924-98fa-965912eb6319)"
+            echo "- Authentication database inspected read-only: plantcare-db (55937f6a-40ff-4cc9-bb5d-1ae53031e289)"
+            echo "- No migrations, SQL writes, Worker deployment, or phone data operations are part of this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"

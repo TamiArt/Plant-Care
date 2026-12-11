@@ -157,3 +157,23 @@ test("deletePhoto writes a tombstone instead of physically deleting the Blob row
   assert.doesNotMatch(sql, /DELETE FROM plant_photos/);
   assert.equal(mock.writeCount, 1);
 });
+
+
+test("savePhoto treats a repeated upload of the same or older version as idempotent", async () => {
+  const existing = {
+    id: "photo-1",
+    user_id: "user-1",
+    plant_id: "plant-1",
+    mime_type: "image/webp",
+    width: 100,
+    height: 100,
+    byte_size: 3,
+    created_at: "2026-10-20T10:00:00.000Z",
+    updated_at: input.updatedAt,
+    deleted_at: null,
+  };
+  const mock = createEnv([existing]);
+
+  assert.equal(await savePhoto(mock.env, input), "unchanged");
+  assert.equal(mock.writeCount, 0);
+});
