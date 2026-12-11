@@ -84,3 +84,17 @@ test("local-only note recovery reads the recorded owner scope without contacting
   const app = readFileSync("src/app/App.tsx", "utf8");
   assert.match(app, /initialSyncReady,\s*accountMismatch,\s*accountOwnershipNeedsConfirmation,/);
 });
+
+
+test("global notes remain unready when any required IndexedDB read fails", () => {
+  const source = readFileSync("src/app/components/GlobalNotesScreen.tsx", "utf8");
+  const loader = source.slice(
+    source.indexOf("let localSnapshotLoaded = false"),
+    source.indexOf("useEffect(() => {", source.indexOf("let localSnapshotLoaded = false")),
+  );
+
+  assert.match(loader, /localSnapshotLoaded = false/);
+  assert.match(loader, /localSnapshotLoaded = true/);
+  assert.match(loader, /if \(active && localSnapshotLoaded\) setReadyContext\(contextKey\)/);
+  assert.doesNotMatch(loader, /finally \{\s*if \(active\) setReadyContext/);
+});
