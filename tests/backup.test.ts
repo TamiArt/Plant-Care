@@ -63,7 +63,9 @@ test("serializes photo Base64 as short readable JSON chunks and restores the ori
 });
 
 test("imports legacy v4 photo payloads stored as a single Base64 string", () => {
-  const legacy = createBackup([plant], undefined, [], []);
+  const legacy = createBackup([{
+    ...plant, photoId: "photo-v4", photoIds: ["photo-v4"],
+  }], undefined, [], []);
   const v4 = {
     ...legacy,
     version: 4,
