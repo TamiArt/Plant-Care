@@ -94,6 +94,23 @@ if (!process.env.CLOUDFLARE_API_TOKEN || !process.env.CLOUDFLARE_ACCOUNT_ID) {
   throw new Error("Cloudflare D1 read credentials are missing.");
 }
 
+assertColumns(authDatabase, requiredAuthColumns);
+
+const gardenSchemaObjects = execute(
+  appDatabase,
+  "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
+);
+const gardenIsEmpty = gardenSchemaObjects.length === 1 &&
+  gardenSchemaObjects[0].type === "table" &&
+  gardenSchemaObjects[0].name === "_cf_KV";
+if (gardenIsEmpty && process.argv.includes("--allow-empty-garden")) {
+  console.log("Read-only production D1 preflight passed: plantcare-garden-data is empty (only Cloudflare _cf_KV exists); plantcare-db auth tables/columns are intact and no garden tables exist in AUTH_DB. No writes were performed.");
+  process.exit(0);
+}
+if (!gardenSchemaObjects.some((object) => object.name === "d1_migrations")) {
+  throw new Error(`Garden D1 has no migration ledger. Schema objects found: ${JSON.stringify(gardenSchemaObjects)}. Empty-database acceptance is available only with --allow-empty-garden.`);
+}
+
 const ledger = execute(appDatabase, "SELECT name FROM d1_migrations ORDER BY id")
   .map((row) => String(row.name ?? "").split("/").pop())
   .map((name) => name.endsWith(".sql") ? name : `${name}.sql`);
@@ -103,7 +120,6 @@ if (JSON.stringify(ledger) !== JSON.stringify(expectedMigrations)) {
 }
 
 assertColumns(appDatabase, requiredAppColumns);
-assertColumns(authDatabase, requiredAuthColumns);
 
 const appTables = execute(
   appDatabase,

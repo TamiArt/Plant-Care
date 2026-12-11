@@ -58,13 +58,12 @@ Produce a validation report before any import or production database write. If a
 
 ## Phase 4 — Production database preflight and migration
 
-- [ ] Verify the production AUTH_DB and garden DB bindings point to the intended, different database IDs.
-- [ ] Verify the old authentication D1 contains the expected Better Auth tables/columns and remains untouched by garden migrations.
-- [ ] Verify the new garden D1 migration ledger and actual schema agree.
-- [ ] Verify no unsafe legacy photo cleanup trigger exists.
-- [ ] Confirm the migration workflow's D1-scoped secret is present in GitHub Environment production; never paste credentials into chat.
-- [ ] Run the read-only preflight.
-- [ ] Only after the preflight and archive validation pass, run the production garden migration workflow.
+- [x] Verify in version-controlled Wrangler config and preflight code that AUTH_DB and garden DB bindings point to the intended, different database IDs.
+- [x] Implement read-only checks for Better Auth tables/columns and absence of garden tables in the authentication D1; no SQL write or migration command is issued against it.
+- [x] Implement read-only inspection of the garden migration ledger, required tables/columns, tombstone trigger and unsafe cleanup triggers.
+- [x] Add a dedicated manual GitHub Actions workflow that inspects both production D1 schemas only; it supports either a genuinely empty garden D1 (_cf_KV only) or a fully migrated garden D1.
+- [ ] Run the read-only workflow after this branch is merged and confirm the production Environment has CLOUDFLARE_D1_API_TOKEN with D1 Read permission and CLOUDFLARE_ACCOUNT_ID; do not paste credentials into chat.
+- [ ] Only after the preflight and archive validation pass, and after explicit user approval, run the production garden migration workflow.
 - [ ] Re-run the read-only schema preflight and retain its output.
 
 Never run a blanket migration command against the old authentication D1. In particular, migration 0002_photo_blob.sql drops and recreates plant_photos; it must only run against the intended new garden D1 after its preflight.

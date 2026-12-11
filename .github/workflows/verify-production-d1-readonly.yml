@@ -40,7 +40,7 @@ jobs:
           test -n "${CLOUDFLARE_ACCOUNT_ID:-}" || { echo "::error::Add CLOUDFLARE_ACCOUNT_ID to the production Environment secrets."; exit 1; }
 
       - name: Inspect both D1 schemas without changing data
-        run: node scripts/verify-production-d1-preflight.mjs
+        run: node scripts/verify-production-d1-preflight.mjs --allow-empty-garden
 
       - name: Summarize read-only result
         if: always()
