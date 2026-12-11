@@ -70,14 +70,22 @@ Never run a blanket migration command against the old authentication D1. In part
 
 ## Phase 5 — Worker deployment and runtime verification
 
-- [ ] Deploy the Worker only after Phase 4 succeeds.
-- [ ] Check /api/health: database reachable, correct Worker build, schemaReady, appSchemaReady and authSchemaReady all true.
-- [ ] Verify authentication login/session using the existing account.
+Code-level deployment safeguards are already present in `.github/workflows/deploy-production-worker.yml` on `main`:
+
+- [x] Production deployment is manual; routine pushes cannot deploy the Worker.
+- [x] Require an explicit `confirm_production_deploy=true` input.
+- [x] Run tests, type checks, production build and isolated local migration validation before production access.
+- [x] Require Cloudflare Worker credentials and a separate D1 token with read access to both databases.
+- [x] Run the read-only production D1 preflight before changing the Worker.
+- [x] Run Wrangler dry-run before deployment.
+- [x] After deployment, check the exact Worker build marker, D1 connectivity, both schema readiness flags, complete migration ledger, no pending migrations, no ledger conflicts and no blocked migration execution.
+- [ ] Run the production deployment workflow only after the live Phase 4 preflight and garden migration have succeeded, with explicit user approval.
+- [ ] Verify authenticated login/session using the existing account.
 - [ ] Verify authenticated plant sync and global notes endpoints.
 - [ ] Verify photo upload, membership diagnostics, download and deletion.
 - [ ] Confirm failures are visible and do not clear local IndexedDB data.
 
-A successful Vercel frontend build alone is not evidence that the Worker or D1 is ready.
+The workflow and guards are prepared, but no production Worker deployment or runtime verification has occurred. A successful Vercel frontend build alone is not evidence that the Worker or D1 is ready.
 
 ## Phase 6 — Controlled restore and two-device acceptance
 
