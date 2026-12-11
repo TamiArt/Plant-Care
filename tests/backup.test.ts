@@ -467,8 +467,8 @@ test("complete v5 archive can be restored idempotently into an existing desktop 
     ...plant,
     id: `restore-active-${index + 1}`,
     nickname: `Растение ${index + 1}`,
-    photoId: index < 6 ? `restore-photo-${index + 1}` : null,
-    photoIds: index < 6 ? [`restore-photo-${index + 1}`] : [],
+    photoId: `restore-photo-${index + 1}`,
+    photoIds: [`restore-photo-${index + 1}`],
   }));
   // Add six more active gallery references so the fixture models 34 visible photos.
   for (let index = 0; index < 6; index += 1) {
