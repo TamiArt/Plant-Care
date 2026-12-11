@@ -389,6 +389,9 @@ export function DataSheet({
           }
 
           const backup = result.backup;
+          if (!globalNotesReady) {
+            throw new Error("Импорт временно заблокирован: сначала дождитесь загрузки локальных общих заметок. Это предотвращает перезапись заметок, которые ещё не прочитаны из IndexedDB.");
+          }
           const restoredPhotos = restoreBackupPhotos(backup.photos);
           const importedPlants = mergeMode === "merge"
             ? mergeBackupPlants(plants, backup.plants)
