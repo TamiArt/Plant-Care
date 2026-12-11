@@ -3,9 +3,8 @@ import { execFileSync } from "node:child_process";
 
 const config = "worker/wrangler.toml";
 const database = "plantcare-garden-data";
-const remote = process.argv.includes("--remote");
-const mode = remote ? "--remote" : "--local";
-const suffix = remote ? "remote" : "local";
+const mode = "--local";
+const suffix = "local";
 const userId = `__plantcare_tombstone_test_user_${suffix}__`;
 const plantId = `__plantcare_tombstone_test_plant_${suffix}__`;
 const photoId = `__plantcare_tombstone_test_photo_${suffix}__`;
@@ -38,6 +37,7 @@ try {
 
   execute(`INSERT INTO app_users (id, email, created_at, updated_at)
     VALUES (${quote(userId)}, ${quote(userId + "@invalid.test")}, ${quote(timestamp)}, ${quote(timestamp)})`);
+  inserted = true;
   execute(`INSERT INTO plants (
       id, user_id, nickname, watering_interval, fertilizing_interval,
       added_at, location, created_at, updated_at, photo_ids
@@ -52,7 +52,6 @@ try {
       ${quote(photoId)}, ${quote(userId)}, ${quote(plantId)}, X'010203',
       'image/png', 1, 1, 3, ${quote(timestamp)}, ${quote(timestamp)}
     )`);
-  inserted = true;
 
   execute(`UPDATE plants SET photo_ids = '[]', updated_at = ${quote(timestamp)} WHERE id = ${quote(plantId)}`);
   const rows = execute(`SELECT deleted_at, length(photo_blob) AS blob_bytes
@@ -61,7 +60,7 @@ try {
   assert.ok(rows[0].deleted_at, "removed photo must receive a deletion timestamp");
   assert.equal(Number(rows[0].blob_bytes), 3, "photo Blob bytes must remain intact");
 
-  console.log(`Photo tombstone integration check passed (${mode}): removed gallery reference marks deleted_at and preserves photo_blob bytes.`);
+  console.log(`Photo tombstone integration check passed (isolated local D1): removed gallery reference marks deleted_at and preserves photo_blob bytes.`);
 } finally {
   if (inserted) {
     execute(`DELETE FROM plant_photos WHERE id = ${quote(photoId)}`);
