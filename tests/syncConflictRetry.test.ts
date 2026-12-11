@@ -73,3 +73,50 @@ test("does not retry a non-retryable conflict", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("retries a transient server response with the same idempotent plant snapshot", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async input => {
+    if (input === "/api/health") return workerHealthResponse();
+    calls += 1;
+    if (calls === 1) {
+      return Response.json({ error: "temporarily unavailable" }, { status: 503 });
+    }
+    return Response.json({
+      plants: [],
+      syncedAt: "2026-10-27T10:00:00.000Z",
+    });
+  }) as typeof fetch;
+
+  try {
+    const result = await syncPlantsWithCloud([]);
+    assert.equal(calls, 2);
+    assert.deepEqual(result.plants, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("retries a network interruption during plant sync", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async input => {
+    if (input === "/api/health") return workerHealthResponse();
+    calls += 1;
+    if (calls === 1) throw new TypeError("network interrupted");
+    return Response.json({
+      plants: [],
+      syncedAt: "2026-10-27T10:00:00.000Z",
+    });
+  }) as typeof fetch;
+
+  try {
+    const result = await syncPlantsWithCloud([]);
+    assert.equal(calls, 2);
+    assert.deepEqual(result.plants, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
