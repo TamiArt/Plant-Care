@@ -24,6 +24,7 @@ import { AuthSheet, useAuth } from "../features/auth";
 import { toggleChecklistLine } from "../features/garden/noteUtils";
 import { isWinterMonth } from "../features/care";
 import { useGlobalCareNotes } from "./components/GlobalNotesScreen";
+import { performSafeLogout } from "./safeLogout";
 import type { Tab } from "./navigation";
 
 interface AppOverlayProps {
@@ -236,50 +237,16 @@ export function AppOverlays(props: AppOverlayProps) {
             setAuthSheetOpen(true);
           }}
           onLogout={async () => {
-            const preserveLocalData = accountMismatch || accountOwnershipNeedsConfirmation;
-            if (garden.syncStatus !== "synced" && !preserveLocalData) {
-              return {
-                ok: false,
-                error: "Синхронизация сада не подтверждена. Выход сейчас заблокирован, чтобы не потерять несинхронизированные данные. Создайте резервную копию v5 и восстановите синхронизацию.",
-              };
-            }
-            if (!preserveLocalData) {
-              if (!globalCareNotes.ready) {
-                return {
-                  ok: false,
-                  error: "Общие заметки ещё загружаются. Выход заблокирован, чтобы не очистить единственную локальную копию заметок.",
-                };
-              }
-              const notesConfirmed = await globalCareNotes.syncCloud();
-              if (!notesConfirmed) {
-                return {
-                  ok: false,
-                  error: "Общие заметки не подтверждены облаком. Выход заблокирован; локальные заметки сохранены. Проверьте подключение и повторите синхронизацию.",
-                };
-              }
-            }
-            const logoutResult = await auth.logout();
-            if (!logoutResult.ok) return logoutResult;
-
-            // When ownership is mismatched or not yet claimed, preserve the
-            // local garden, photos, notes and owner marker so the user can
-            // sign into the correct account without losing the only copy.
-            if (!preserveLocalData) {
-              const clearResult = await garden.clearGarden();
-              if (!clearResult.ok) {
-                return {
-                  ok: false,
-                  error: "Вы вышли из аккаунта, но локальные данные не удалось очистить. Перезагрузите приложение и повторите выход.",
-                };
-              }
-              const notesCleared = await globalCareNotes.clearLocalNotes();
-              if (!notesCleared) {
-                return {
-                  ok: false,
-                  error: "Вы вышли из аккаунта, но локальные общие заметки не удалось очистить. Их облачная копия сохранена; перезагрузите приложение и проверьте локальные данные.",
-                };
-              }
-            }
+            const result = await performSafeLogout({
+              gardenSyncStatus: garden.syncStatus,
+              preserveLocalData: accountMismatch || accountOwnershipNeedsConfirmation,
+              globalNotesReady: globalCareNotes.ready,
+              syncGlobalNotes: globalCareNotes.syncCloud,
+              logout: auth.logout,
+              clearGarden: garden.clearGarden,
+              clearGlobalNotes: globalCareNotes.clearLocalNotes,
+            });
+            if (!result.ok) return result;
 
             setUserDetail(null);
             setEditTarget(null);
