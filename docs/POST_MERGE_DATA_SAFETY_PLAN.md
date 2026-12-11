@@ -1,0 +1,102 @@
+# PlantCare: post-merge data safety and production completion plan
+
+Base: merged PR #58 (dbee2f01c38444c21a41fe9b709c6d5ecbdd158f).
+
+This plan separates code readiness from production readiness. A passing CI run does not prove that the production D1 databases, Cloudflare Worker, phone archive, or second device are ready.
+
+## Safety invariants
+
+- The phone's existing IndexedDB remains a protected source until its export is validated and a second copy exists.
+- Never clear browser storage, delete the phone's IndexedDB, or replace it with an empty database during cutover.
+- Never apply garden migrations to the existing authentication D1.
+- Do not import an archive or enable production sync until the destination schema and Worker are verified.
+- Do not report success for an export, import, or sync until every required data section is confirmed.
+- Production D1 migrations and Worker deployment require explicit human approval after archive validation.
+
+## Phase 1 — Local data and account ownership safety
+
+- [x] Require explicit ownership confirmation for populated local plants/photos when the owner marker is absent.
+- [x] Include legacy unscoped global notes in the ownership-confirmation decision.
+- [x] Preserve local plants, photos, notes and owner marker when leaving an unclaimed or mismatched account.
+- [x] Require loaded global notes before syncCloud() reports success.
+- [x] Block full backup export while global notes are still loading.
+- [x] Require cloud acknowledgement of global notes before a normal logout can clear local data.
+- [x] Add regression tests for the guards above.
+- [ ] Run full CI and repair all failures.
+
+## Phase 2 — Inspect and validate the phone archive
+
+Do not proceed until the user attaches the newly exported phone archive and two copies are retained.
+
+Validate:
+- JSON parses and identifies as PlantCare backup version 5.
+- photosIncluded is true and photosComplete is true.
+- Active/deleted plant counts and unique IDs.
+- All plant fields, care settings, watering/misting/fertilizing histories, reminders and per-plant notes.
+- Global notes, including deletion tombstones.
+- wateringSnapshots coverage.
+- Every photo has a unique ID, existing plant owner, valid MIME type, dimensions, byte length and valid binary payload.
+- Every active plant photo reference has a matching Blob.
+- Unreferenced photo rows are retained and have a valid plant owner.
+- Total photo count and total bytes reconcile with the phone's local diagnostics.
+
+Produce a validation report before any import or production database write. If any mismatch exists, stop and preserve the source archive.
+
+## Phase 3 — Complete code-level sync hardening
+
+- [ ] Review plant merge logic for clock skew and concurrent edits from two devices.
+- [ ] Ensure care histories and photo tombstones merge as unions and cannot be lost by stale snapshots.
+- [ ] Ensure deleted plants/photos cannot be resurrected by an older or future-dated snapshot.
+- [ ] Give plant metadata, photo metadata, Blob upload/download and global notes explicit independent outcomes.
+- [ ] Ensure partial photo failures remain retryable without claiming the entire garden is synced.
+- [ ] Add deterministic tests for duplicate requests, retries, offline/online transitions and partial failures.
+- [ ] Add integration tests against isolated D1 and a simulated two-device workflow.
+
+## Phase 4 — Production database preflight and migration
+
+- [ ] Verify the production AUTH_DB and garden DB bindings point to the intended, different database IDs.
+- [ ] Verify the old authentication D1 contains the expected Better Auth tables/columns and remains untouched by garden migrations.
+- [ ] Verify the new garden D1 migration ledger and actual schema agree.
+- [ ] Verify no unsafe legacy photo cleanup trigger exists.
+- [ ] Confirm the migration workflow's D1-scoped secret is present in GitHub Environment production; never paste credentials into chat.
+- [ ] Run the read-only preflight.
+- [ ] Only after the preflight and archive validation pass, run the production garden migration workflow.
+- [ ] Re-run the read-only schema preflight and retain its output.
+
+Never run a blanket migration command against the old authentication D1. In particular, migration 0002_photo_blob.sql drops and recreates plant_photos; it must only run against the intended new garden D1 after its preflight.
+
+## Phase 5 — Worker deployment and runtime verification
+
+- [ ] Deploy the Worker only after Phase 4 succeeds.
+- [ ] Check /api/health: database reachable, correct Worker build, schemaReady, appSchemaReady and authSchemaReady all true.
+- [ ] Verify authentication login/session using the existing account.
+- [ ] Verify authenticated plant sync and global notes endpoints.
+- [ ] Verify photo upload, membership diagnostics, download and deletion.
+- [ ] Confirm failures are visible and do not clear local IndexedDB data.
+
+A successful Vercel frontend build alone is not evidence that the Worker or D1 is ready.
+
+## Phase 6 — Controlled restore and two-device acceptance
+
+- [ ] On the phone, confirm the correct account owns the local garden.
+- [ ] Import the validated v5 archive only after Worker and schema health are green.
+- [ ] Wait for explicit server acknowledgement of plant records, every required Blob and global notes.
+- [ ] Sign in on desktop with the same account.
+- [ ] Compare plant counts, photo counts, photo bytes, care histories, per-plant notes, global notes and tombstones.
+- [ ] Edit a plant on desktop and verify it on phone.
+- [ ] Edit a plant on phone and verify it on desktop.
+- [ ] Add, replace and delete a photo on each device and verify both directions.
+- [ ] Test offline edits followed by reconnect and confirm no history or photo tombstone is lost.
+- [ ] Observe sync for 24–48 hours and review diagnostics.
+
+## Completion criteria
+
+PlantCare is considered operational only when:
+1. All code checks and integration tests pass.
+2. The phone archive is validated with no unexplained missing records or Blob payloads.
+3. Production garden D1 and authentication D1 pass separate schema checks.
+4. Production Worker health and authenticated endpoints pass.
+5. The two-device round trip passes for plants, photos, care histories and global notes.
+6. No local-only records remain pending and no destructive cleanup was needed to make sync appear successful.
+
+Until all criteria are met, the application is code-prepared but not end-to-end production-verified.
