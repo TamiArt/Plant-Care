@@ -233,7 +233,7 @@ test("production garden migration validates both D1 databases before remote writ
   assert.ok(remotePreflight >= 0 && remoteApply > remotePreflight);
   assert.match(workflow, /ref: \$\{\{ github\.ref \}\}/);
   assert.match(preflight, /requiredAuthColumns/);
-  assert.match(preflight, /AUTH_DB unexpectedly contains garden tables/);
+  assert.match(preflight, /Authentication D1 unexpectedly contains garden tables/);
   assert.match(preflight, /gardenIsEmpty/);
   assert.match(tombstoneCheck, /const mode = "--local"/);
   assert.match(tombstoneCheck, /mark_removed_plant_photos/);
