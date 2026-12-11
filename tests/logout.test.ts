@@ -48,3 +48,38 @@ test("full backup export and import include IndexedDB photo Blobs", () => {
   assert.match(source, /restoreBackupPhotos/);
   assert.match(source, /Полная копия растений/);
 });
+
+
+test("application blocks logout until global notes are loaded and cloud-confirmed", () => {
+  const source = readFileSync("src/app/AppOverlays.tsx", "utf8");
+  const logoutHandler = source.slice(
+    source.indexOf("onLogout={async () =>"),
+    source.indexOf("onImport={"),
+  );
+
+  const readinessCheck = logoutHandler.indexOf("if (!globalCareNotes.ready)");
+  const cloudConfirmation = logoutHandler.indexOf("await globalCareNotes.syncCloud()");
+  const signOut = logoutHandler.indexOf("await auth.logout()");
+
+  assert.ok(readinessCheck > -1 && readinessCheck < signOut);
+  assert.ok(cloudConfirmation > readinessCheck && cloudConfirmation < signOut);
+  assert.match(logoutHandler, /if \(!notesConfirmed\)/);
+  assert.match(logoutHandler, /if \(!notesCleared\)/);
+});
+
+test("legacy global notes count as local data requiring account ownership confirmation", () => {
+  const source = readFileSync("src/features/garden/hooks/useGardenAutoSync.ts", "utf8");
+  assert.match(source, /getMetaValue<unknown>\("garden:globalCareNotes"\)/);
+  assert.match(source, /localPlants\.length > 0 \|\| localPhotos\.length > 0 \|\| legacyGlobalNoteCount > 0/);
+  assert.match(source, /legacyGlobalNoteCount,/);
+});
+
+test("full backup export is blocked until account-scoped global notes finish loading", () => {
+  const source = readFileSync("src/features/backup/components/DataSheet.tsx", "utf8");
+  const handler = source.slice(
+    source.indexOf("const handleExportBackup"),
+    source.indexOf("const handleFile"),
+  );
+  assert.match(handler, /if \(!globalNotesReady\)/);
+  assert.match(source, /disabled=\{exportLoading \|\| !globalNotesReady\}/);
+});
