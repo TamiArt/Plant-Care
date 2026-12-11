@@ -98,3 +98,19 @@ test("global notes remain unready when any required IndexedDB read fails", () =>
   assert.match(loader, /if \(active && localSnapshotLoaded\) setReadyContext\(contextKey\)/);
   assert.doesNotMatch(loader, /finally \{\s*if \(active\) setReadyContext/);
 });
+
+
+test("unclaimed global note edits and imports stay local until ownership is confirmed", () => {
+  const source = readFileSync("src/app/components/GlobalNotesScreen.tsx", "utf8");
+  const commitStart = source.indexOf("const commit = useCallback");
+  const addStart = source.indexOf("const addNote", commitStart);
+  const commit = source.slice(commitStart, addStart);
+  const replaceStart = source.indexOf("const replaceNotes = useCallback");
+  const clearStart = source.indexOf("const clearLocalNotes", replaceStart);
+  const replace = source.slice(replaceStart, clearStart);
+
+  assert.match(commit, /!accountMismatch && !accountOwnershipNeedsConfirmation/);
+  assert.match(commit, /accountOwnershipNeedsConfirmation/);
+  assert.match(replace, /!accountMismatch && !accountOwnershipNeedsConfirmation/);
+  assert.match(replace, /accountOwnershipNeedsConfirmation/);
+});
