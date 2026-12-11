@@ -114,6 +114,7 @@ export function useGlobalCareNotes(
   useEffect(() => {
     let active = true;
     if (!accountReady && !localOnlyRead) return () => { active = false; };
+    let localSnapshotLoaded = false;
     void (async () => {
       try {
         const localValue = await getMetaValue<unknown>(storageKey);
@@ -134,6 +135,7 @@ export function useGlobalCareNotes(
             normalizeNotes(ownerScopedValue),
             normalizeNotes(legacyValue),
           );
+          localSnapshotLoaded = true;
         } else if (userId && !accountMismatch) {
           const owner = await getMetaValue<unknown>(ACCOUNT_OWNER_KEY);
           if (owner === userId) {
@@ -143,6 +145,9 @@ export function useGlobalCareNotes(
             // Never upload unowned local notes into a different account.
             localNotes = [];
           }
+          // The local snapshot is safe to export even if the cloud is offline.
+          // A failed IndexedDB read, however, must never mark notes as ready.
+          localSnapshotLoaded = true;
           try {
             const remote = await requestCloudNotes("GET");
             const merged = mergeNotes(localNotes, remote);
@@ -165,7 +170,7 @@ export function useGlobalCareNotes(
       } catch {
         if (active) setError("Не удалось загрузить общие заметки.");
       } finally {
-        if (active) setReadyContext(contextKey);
+        if (active && localSnapshotLoaded) setReadyContext(contextKey);
       }
     })();
     return () => { active = false; };
