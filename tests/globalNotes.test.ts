@@ -114,3 +114,19 @@ test("unclaimed global note edits and imports stay local until ownership is conf
   assert.match(replace, /!accountMismatch && !accountOwnershipNeedsConfirmation/);
   assert.match(replace, /accountOwnershipNeedsConfirmation/);
 });
+
+
+test("notes edited during account mismatch stay in the shared local-only bucket", () => {
+  const source = readFileSync("src/app/components/GlobalNotesScreen.tsx", "utf8");
+  const commitStart = source.indexOf("const commit = useCallback");
+  const addStart = source.indexOf("const addNote", commitStart);
+  const commit = source.slice(commitStart, addStart);
+  const replaceStart = source.indexOf("const replaceNotes = useCallback");
+  const clearStart = source.indexOf("const clearLocalNotes", replaceStart);
+  const replace = source.slice(replaceStart, clearStart);
+
+  assert.match(commit, /targetStorageKey = localOnlyRead \? STORAGE_KEY : storageKey/);
+  assert.match(commit, /setMetaValue\(targetStorageKey, normalized\)/);
+  assert.match(replace, /targetStorageKey = localOnlyRead \? STORAGE_KEY : storageKey/);
+  assert.match(replace, /getMetaValue<unknown>\(targetStorageKey\)/);
+});
