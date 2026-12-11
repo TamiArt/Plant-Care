@@ -28,7 +28,7 @@ jobs:
       - name: Check out main
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -45,6 +45,7 @@ jobs:
       - name: Validate the complete migration chain against isolated local garden D1
         run: |
           npx wrangler d1 migrations apply plantcare-garden-data --local --config worker/wrangler.toml
+          node scripts/verify-photo-tombstone-migration.mjs --local
           npx wrangler d1 migrations list plantcare-garden-data --local --config worker/wrangler.toml
 
   migrate:
@@ -61,7 +62,7 @@ jobs:
       - name: Check out main
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -85,6 +86,9 @@ jobs:
           grep -Fq 'database_name = "plantcare-garden-data"' worker/wrangler.toml
           grep -Fq 'database_id = "4b4c5813-7736-4924-98fa-965912eb6319"' worker/wrangler.toml
           echo "Wrangler target names and UUIDs match the reviewed split-D1 configuration."
+
+      - name: Read-only preflight — verify AUTH_DB integrity and empty garden D1 before any migration
+        run: node scripts/verify-production-d1-preflight.mjs --allow-empty-garden
 
       - name: Read-only preflight — require a genuinely empty garden database
         shell: bash
