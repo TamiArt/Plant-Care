@@ -1,0 +1,62 @@
+name: Deploy Vercel after successful CI
+
+# This workflow is the only intended production Vercel deployment path.
+# It runs after the CI workflow has completed successfully on main.
+on:
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - completed
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plant-care-vercel-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and deploy production on Vercel
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: production
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Check out the exact commit that passed CI
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Require Vercel deployment credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${VERCEL_TOKEN:-}" || { echo "::error::Add VERCEL_TOKEN to Settings > Environments > production > Environment secrets."; exit 1; }
+          test -n "${VERCEL_ORG_ID:-}" || { echo "::error::Add VERCEL_ORG_ID to Settings > Environments > production > Environment secrets."; exit 1; }
+          test -n "${VERCEL_PROJECT_ID:-}" || { echo "::error::Add VERCEL_PROJECT_ID to Settings > Environments > production > Environment secrets."; exit 1; }
+
+      - name: Link project and pull production settings
+        run: npx --yes vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
+
+      # This is deliberately the first Vercel build in the pipeline. It is
+      # reached only after the separate CI workflow has passed all tests,
+      # type checks, syntax checks, and local D1 migration verification.
+      - name: Build production output with Vercel
+        run: npx --yes vercel@latest build --prod --token="$VERCEL_TOKEN"
+
+      # Deploy the already-built output; Vercel does not run a second build.
+      - name: Deploy the prebuilt production output
+        run: npx --yes vercel@latest deploy --prebuilt --prod --token="$VERCEL_TOKEN"
