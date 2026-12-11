@@ -68,3 +68,19 @@ test("global notes sync refuses acknowledgement before the local account snapsho
   assert.match(sync, /!accountReady/);
   assert.match(sync, /accountMismatch/);
 });
+
+
+test("local-only note recovery reads the recorded owner scope without contacting the cloud", () => {
+  const source = readFileSync("src/app/components/GlobalNotesScreen.tsx", "utf8");
+  const localOnlyStart = source.indexOf("if (localOnlyRead)");
+  const localOnlyEnd = source.indexOf("} else if (userId && !accountMismatch)", localOnlyStart);
+  assert.ok(localOnlyStart > -1 && localOnlyEnd > localOnlyStart);
+  const localOnlyBranch = source.slice(localOnlyStart, localOnlyEnd);
+  assert.match(source, /localOnlyRead = !userId \|\| accountMismatch \|\| accountOwnershipNeedsConfirmation/);
+  assert.match(localOnlyBranch, /getMetaValue<unknown>\(ownerScopedKey\)/);
+  assert.match(localOnlyBranch, /getMetaValue<unknown>\(STORAGE_KEY\)/);
+  assert.doesNotMatch(localOnlyBranch, /requestCloudNotes/);
+
+  const app = readFileSync("src/app/App.tsx", "utf8");
+  assert.match(app, /initialSyncReady,\s*accountMismatch,\s*accountOwnershipNeedsConfirmation,/);
+});
