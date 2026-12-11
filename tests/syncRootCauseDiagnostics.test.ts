@@ -183,6 +183,7 @@ test("a populated local garden without an owner marker requires explicit account
   const hook = readFileSync("src/features/garden/hooks/useGardenAutoSync.ts", "utf8");
   const app = readFileSync("src/app/App.tsx", "utf8");
   const overlays = readFileSync("src/app/AppOverlays.tsx", "utf8");
+  const safeLogout = readFileSync("src/app/safeLogout.ts", "utf8");
   const sheet = readFileSync("src/features/backup/components/DataSheet.tsx", "utf8");
   assert.match(hook, /account\.ownership-confirmation-required/);
   assert.match(hook, /getAllPlantRecords\(\)/);
@@ -191,8 +192,8 @@ test("a populated local garden without an owner marker requires explicit account
   assert.match(hook, /authenticated-account-changed-before-confirmation/);
   assert.match(app, /if \(accountOwnershipNeedsConfirmation \|\| accountMismatch\) \{\s*setDataSheetOpen\(true\)/);
   assert.match(overlays, /onConfirmAccountOwnership=\{confirmAccountOwnership\}/);
-  assert.match(overlays, /const preserveLocalData = accountMismatch \|\| accountOwnershipNeedsConfirmation/);
-  assert.match(overlays, /if \(!preserveLocalData\) \{/);
+  assert.match(overlays, /preserveLocalData: accountMismatch \|\| accountOwnershipNeedsConfirmation/);
+  assert.match(safeLogout, /if \(!preserveLocalData\) \{/);
   assert.match(sheet, /Это мой сад — привязать к аккаунту/);
   assert.match(sheet, /растения и фотографии останутся на устройстве/);
   assert.match(sheet, /До подтверждения синхронизация заблокирована/);
