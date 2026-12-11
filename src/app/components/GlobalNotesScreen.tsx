@@ -188,6 +188,10 @@ export function useGlobalCareNotes(
   }, [accountMismatch, accountReady, syncCloud, userId]);
 
   const commit = useCallback(async (next: GlobalCareNote[]) => {
+    if (!ready) {
+      setError("Общие заметки ещё загружаются. Изменение не сохранено, чтобы не перезаписать существующие записи.");
+      return false;
+    }
     const normalized = normalizeNotes(next);
     const targetStorageKey = localOnlyRead ? STORAGE_KEY : storageKey;
     try {
@@ -212,7 +216,7 @@ export function useGlobalCareNotes(
       setError("Не удалось сохранить заметку. Проверьте свободное место в браузере.");
       return false;
     }
-  }, [accountMismatch, accountOwnershipNeedsConfirmation, accountReady, localOnlyRead, storageKey, userId]);
+  }, [accountMismatch, accountOwnershipNeedsConfirmation, accountReady, localOnlyRead, ready, storageKey, userId]);
 
   const addNote = useCallback(async (content: string, date: string) => {
     const trimmed = content.trim();
@@ -240,6 +244,10 @@ export function useGlobalCareNotes(
   }, [commit, notes]);
 
   const replaceNotes = useCallback(async (incoming: GlobalCareNote[], mode: "replace" | "merge") => {
+    if (!ready) {
+      setError("Импорт заметок временно заблокирован: дождитесь завершения загрузки локальных записей.");
+      return false;
+    }
     // Read the latest IndexedDB snapshot so an import cannot race the initial
     // account-scoped load and accidentally discard notes that are still loading.
     const targetStorageKey = localOnlyRead ? STORAGE_KEY : storageKey;
@@ -258,7 +266,7 @@ export function useGlobalCareNotes(
       .filter(note => !incomingIds.has(note.id) && !note.deletedAt)
       .map(note => ({ ...note, updatedAt: now, deletedAt: now }));
     return commit(mergeNotes(incoming, tombstones));
-  }, [accountMismatch, accountOwnershipNeedsConfirmation, accountReady, commit, localOnlyRead, notes, storageKey, userId]);
+  }, [accountMismatch, accountOwnershipNeedsConfirmation, accountReady, commit, localOnlyRead, notes, ready, storageKey, userId]);
 
   const clearLocalNotes = useCallback(async () => {
     try {
