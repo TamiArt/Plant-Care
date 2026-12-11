@@ -94,24 +94,7 @@ if (!process.env.CLOUDFLARE_API_TOKEN || !process.env.CLOUDFLARE_ACCOUNT_ID) {
   throw new Error("Cloudflare D1 read credentials are missing.");
 }
 
-const ledger = execute(appDatabase, "SELECT name FROM d1_migrations ORDER BY id")
-  .map((row) => String(row.name ?? "").split("/").pop())
-  .map((name) => name.endsWith(".sql") ? name : `${name}.sql`);
-
-if (JSON.stringify(ledger) !== JSON.stringify(expectedMigrations)) {
-  throw new Error(`Garden D1 migration ledger is not the exact expected chain: ${JSON.stringify(ledger)}`);
-}
-
-assertColumns(appDatabase, requiredAppColumns);
 assertColumns(authDatabase, requiredAuthColumns);
-
-const appTables = execute(
-  appDatabase,
-  "SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('app_users','plants','plant_photos','global_care_notes') ORDER BY name",
-).map((row) => row.name);
-if (JSON.stringify(appTables) !== JSON.stringify(["app_users", "global_care_notes", "plant_photos", "plants"])) {
-  throw new Error(`Garden D1 required tables are incomplete: ${JSON.stringify(appTables)}`);
-}
 
 const authTables = execute(
   authDatabase,
@@ -121,18 +104,65 @@ if (JSON.stringify(authTables) !== JSON.stringify(["account", "session", "user",
   throw new Error(`Auth D1 required tables are incomplete: ${JSON.stringify(authTables)}`);
 }
 
+const authGardenTables = execute(
+  authDatabase,
+  "SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('plants','plant_photos','global_care_notes','app_users') ORDER BY name",
+).map((row) => row.name);
+if (authGardenTables.length > 0) {
+  throw new Error(`Authentication D1 unexpectedly contains garden tables: ${authGardenTables.join(", ")}`);
+}
+
+
+const gardenSchemaObjects = execute(
+  appDatabase,
+  "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
+);
+const gardenIsEmpty = gardenSchemaObjects.length === 1 &&
+  gardenSchemaObjects[0].type === "table" &&
+  gardenSchemaObjects[0].name === "_cf_KV";
+if (gardenIsEmpty && process.argv.includes("--allow-empty-garden")) {
+  console.log("Read-only production D1 preflight passed: plantcare-garden-data is empty (only Cloudflare _cf_KV exists); plantcare-db auth tables/columns are intact and no garden tables exist in AUTH_DB. No writes were performed.");
+  process.exit(0);
+}
+if (!gardenSchemaObjects.some((object) => object.name === "d1_migrations")) {
+  throw new Error(`Garden D1 has no migration ledger. Schema objects found: ${JSON.stringify(gardenSchemaObjects)}. Empty-database acceptance is available only with --allow-empty-garden.`);
+}
+
+const ledger = execute(appDatabase, "SELECT name FROM d1_migrations ORDER BY id")
+  .map((row) => String(row.name ?? "").split("/").pop())
+  .map((name) => name.endsWith(".sql") ? name : `${name}.sql`);
+
+if (JSON.stringify(ledger) !== JSON.stringify(expectedMigrations)) {
+  throw new Error(`Garden D1 migration ledger is not the exact expected chain: ${JSON.stringify(ledger)}`);
+}
+
+assertColumns(appDatabase, requiredAppColumns);
+
+const appTables = execute(
+  appDatabase,
+  "SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('app_users','plants','plant_photos','global_care_notes') ORDER BY name",
+).map((row) => row.name);
+if (JSON.stringify(appTables) !== JSON.stringify(["app_users", "global_care_notes", "plant_photos", "plants"])) {
+  throw new Error(`Garden D1 required tables are incomplete: ${JSON.stringify(appTables)}`);
+}
+
 const triggers = execute(
   appDatabase,
-  "SELECT name FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = 'plants'",
-).map((row) => row.name);
-if (!triggers.includes("mark_removed_plant_photos")) {
+  "SELECT name, tbl_name FROM sqlite_schema WHERE type = 'trigger'",
+);
+const plantTriggers = triggers
+  .filter((trigger) => trigger.tbl_name === "plants")
+  .map((trigger) => trigger.name);
+if (!plantTriggers.includes("mark_removed_plant_photos")) {
   throw new Error("Garden D1 is missing the mark_removed_plant_photos tombstone trigger.");
 }
-const unsafe = triggers.filter((name) =>
-  ["cleanup_removed_plant_photos", "cleanup_replaced_plant_photo"].includes(name)
-);
+const unsafe = triggers
+  .map((trigger) => trigger.name)
+  .filter((name) =>
+    ["cleanup_removed_plant_photos", "cleanup_replaced_plant_photo"].includes(name)
+  );
 if (unsafe.length) {
   throw new Error(`Garden D1 contains unsafe photo deletion triggers: ${unsafe.join(", ")}`);
 }
 
-console.log("Production D1 preflight passed: exact migration ledger, all required app/auth tables and columns, and safe photo tombstone triggers verified read-only.");
+console.log("Read-only production D1 preflight passed: exact garden migration ledger, required garden/auth tables and columns, safe photo tombstones, and no garden tables in AUTH_DB.");

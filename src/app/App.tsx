@@ -53,6 +53,7 @@ export default function App() {
     auth.user?.id ?? null,
     initialSyncReady,
     accountMismatch,
+    accountOwnershipNeedsConfirmation,
   );
   const [tab, setTab] = useState<Tab>(() =>
     getInitialTab(window.location.search)

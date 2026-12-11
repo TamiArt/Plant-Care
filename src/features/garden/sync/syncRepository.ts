@@ -528,8 +528,10 @@ export async function syncPlantsWithCloud(
     localDeletedPlantCount: localPlants.filter(plant => plant.deletedAt !== null).length,
   });
   let response: Response | undefined;
+  const maxAttempts = 3;
+  const retryDelaysMs = [250, 750] as const;
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
       response = await fetch(
         `${API_BASE_URL}/sync/plants`,
@@ -546,8 +548,19 @@ export async function syncPlantsWithCloud(
         attempt: attempt + 1,
         durationMs: Date.now() - startedAt,
         error: error instanceof Error ? error.message : "network error",
-      }, "error");
-      throw error;
+      }, "warn");
+      if (attempt === maxAttempts - 1) throw error;
+      const delayMs = retryDelaysMs[attempt];
+      logGardenSync("push.retry-scheduled", {
+        requestId,
+        attempt: attempt + 1,
+        nextAttempt: attempt + 2,
+        maxAttempts,
+        delayMs,
+        reason: "network-error",
+      }, "warn");
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+      continue;
     }
 
     logGardenSync("push.response", {
@@ -557,28 +570,47 @@ export async function syncPlantsWithCloud(
       ok: response.ok,
     }, response.ok ? "info" : "warn");
 
-    if (response.status !== 409 || attempt === 2) {
-      break;
+    if (response.ok) break;
+
+    if (response.status === 409) {
+      let retryableConflict = false;
+      try {
+        const conflictBody: unknown = await response.clone().json();
+        retryableConflict =
+          isRecord(conflictBody) &&
+          conflictBody.retryable === true;
+      } catch {
+        // Non-JSON or non-retryable conflicts are handled below.
+      }
+
+      if (!retryableConflict || attempt === maxAttempts - 1) break;
+      const delayMs = 150 * (attempt + 1);
+      logGardenSync("push.retry-scheduled", {
+        requestId,
+        attempt: attempt + 1,
+        nextAttempt: attempt + 2,
+        maxAttempts,
+        delayMs,
+        reason: "retryable-concurrent-conflict",
+      }, "warn");
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+      continue;
     }
 
-    let retryableConflict = false;
-    try {
-      const conflictBody: unknown = await response.clone().json();
-      retryableConflict =
-        isRecord(conflictBody) &&
-        conflictBody.retryable === true;
-    } catch {
-      // Non-JSON or non-retryable conflicts are handled below.
-    }
+    const retryableServerFailure = [408, 425, 429, 500, 502, 503, 504].includes(response.status);
+    if (!retryableServerFailure || attempt === maxAttempts - 1) break;
 
-    if (!retryableConflict) {
-      break;
-    }
-
-    // Give concurrent writes a short chance to settle before retrying.
-    await new Promise(resolve =>
-      setTimeout(resolve, 150 * (attempt + 1)),
-    );
+    const delayMs = retryDelaysMs[attempt];
+    logGardenSync("push.retry-scheduled", {
+      requestId,
+      httpStatus: response.status,
+      attempt: attempt + 1,
+      nextAttempt: attempt + 2,
+      maxAttempts,
+      delayMs,
+      reason: "transient-server-response",
+    }, "warn");
+    await new Promise(resolve => setTimeout(resolve, delayMs));
   }
 
   if (!response || !response.ok) {

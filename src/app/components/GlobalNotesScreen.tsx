@@ -72,20 +72,26 @@ export function useGlobalCareNotes(
   userId: string | null,
   accountReady: boolean,
   accountMismatch: boolean,
+  accountOwnershipNeedsConfirmation = false,
 ) {
   const [notes, setNotes] = useState<GlobalCareNote[]>([]);
-  const [ready, setReady] = useState(false);
+  const [readyContext, setReadyContext] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const storageKey = userId ? `${STORAGE_KEY}:${userId}` : STORAGE_KEY;
+  const localOnlyRead = !userId || accountMismatch || accountOwnershipNeedsConfirmation;
+  const contextKey = `${userId ?? "anonymous"}:${accountReady ? "cloud-ready" : "cloud-pending"}:${accountMismatch ? "mismatch" : "matched"}:${accountOwnershipNeedsConfirmation ? "unclaimed" : "claimed"}:${localOnlyRead ? "local-only" : "account"}`;
+  const ready = readyContext === contextKey;
 
   useEffect(() => {
     setNotes([]);
-    setReady(false);
+    setReadyContext(null);
     setError(null);
   }, [userId]);
 
   const syncCloud = useCallback(async (): Promise<boolean> => {
-    if (!userId || !accountReady || accountMismatch) return false;
+    // Never report success or clear local data until the account-scoped note
+    // snapshot has finished loading from IndexedDB and the cloud.
+    if (!userId || !accountReady || !ready || accountMismatch || accountOwnershipNeedsConfirmation) return false;
     try {
       const [localValue, remote] = await Promise.all([
         getMetaValue<unknown>(storageKey),
@@ -103,16 +109,34 @@ export function useGlobalCareNotes(
       setError(cause instanceof Error ? cause.message : "Не удалось синхронизировать общие заметки.");
       return false;
     }
-  }, [accountMismatch, accountReady, storageKey, userId]);
+  }, [accountMismatch, accountOwnershipNeedsConfirmation, accountReady, ready, storageKey, userId]);
 
   useEffect(() => {
     let active = true;
-    if (!accountReady) return () => { active = false; };
+    if (!accountReady && !localOnlyRead) return () => { active = false; };
+    let localSnapshotLoaded = false;
     void (async () => {
       try {
         const localValue = await getMetaValue<unknown>(storageKey);
         let localNotes = normalizeNotes(localValue);
-        if (userId && !accountMismatch) {
+        if (localOnlyRead) {
+          // During account mismatch, ownership confirmation, or logged-out
+          // recovery, expose only the locally stored notes for backup. Never
+          // send these records to the currently signed-in account.
+          const owner = await getMetaValue<unknown>(ACCOUNT_OWNER_KEY);
+          const ownerScopedKey = typeof owner === "string"
+            ? `${STORAGE_KEY}:${owner}`
+            : storageKey;
+          const [ownerScopedValue, legacyValue] = await Promise.all([
+            getMetaValue<unknown>(ownerScopedKey),
+            getMetaValue<unknown>(STORAGE_KEY),
+          ]);
+          localNotes = mergeNotes(
+            normalizeNotes(ownerScopedValue),
+            normalizeNotes(legacyValue),
+          );
+          localSnapshotLoaded = true;
+        } else if (userId && !accountMismatch) {
           const owner = await getMetaValue<unknown>(ACCOUNT_OWNER_KEY);
           if (owner === userId) {
             const legacy = normalizeNotes(await getMetaValue<unknown>(STORAGE_KEY));
@@ -121,6 +145,9 @@ export function useGlobalCareNotes(
             // Never upload unowned local notes into a different account.
             localNotes = [];
           }
+          // The local snapshot is safe to export even if the cloud is offline.
+          // A failed IndexedDB read, however, must never mark notes as ready.
+          localSnapshotLoaded = true;
           try {
             const remote = await requestCloudNotes("GET");
             const merged = mergeNotes(localNotes, remote);
@@ -143,11 +170,11 @@ export function useGlobalCareNotes(
       } catch {
         if (active) setError("Не удалось загрузить общие заметки.");
       } finally {
-        if (active) setReady(true);
+        if (active && localSnapshotLoaded) setReadyContext(contextKey);
       }
     })();
     return () => { active = false; };
-  }, [accountReady, accountMismatch, storageKey, userId]);
+  }, [accountReady, accountMismatch, accountOwnershipNeedsConfirmation, contextKey, localOnlyRead, storageKey, userId]);
 
   useEffect(() => {
     if (!userId || !accountReady || accountMismatch) return;
@@ -161,12 +188,20 @@ export function useGlobalCareNotes(
   }, [accountMismatch, accountReady, syncCloud, userId]);
 
   const commit = useCallback(async (next: GlobalCareNote[]) => {
+    if (!ready) {
+      setError("Общие заметки ещё загружаются. Изменение не сохранено, чтобы не перезаписать существующие записи.");
+      return false;
+    }
     const normalized = normalizeNotes(next);
+    const targetStorageKey = localOnlyRead ? STORAGE_KEY : storageKey;
     try {
-      await setMetaValue(storageKey, normalized);
+      // During account mismatch/unclaimed recovery, keep edits in the legacy
+      // local-only bucket so they remain visible after signing out. Never
+      // write them into the currently authenticated (possibly wrong) account.
+      await setMetaValue(targetStorageKey, normalized);
       setNotes(normalized);
       setError(null);
-      if (userId && accountReady && !accountMismatch) {
+      if (userId && accountReady && !accountMismatch && !accountOwnershipNeedsConfirmation) {
         try {
           const confirmed = await requestCloudNotes("POST", normalized);
           const finalNotes = mergeNotes(normalized, confirmed);
@@ -181,7 +216,7 @@ export function useGlobalCareNotes(
       setError("Не удалось сохранить заметку. Проверьте свободное место в браузере.");
       return false;
     }
-  }, [accountMismatch, accountReady, storageKey, userId]);
+  }, [accountMismatch, accountOwnershipNeedsConfirmation, accountReady, localOnlyRead, ready, storageKey, userId]);
 
   const addNote = useCallback(async (content: string, date: string) => {
     const trimmed = content.trim();
@@ -209,14 +244,19 @@ export function useGlobalCareNotes(
   }, [commit, notes]);
 
   const replaceNotes = useCallback(async (incoming: GlobalCareNote[], mode: "replace" | "merge") => {
+    if (!ready) {
+      setError("Импорт заметок временно заблокирован: дождитесь завершения загрузки локальных записей.");
+      return false;
+    }
     // Read the latest IndexedDB snapshot so an import cannot race the initial
     // account-scoped load and accidentally discard notes that are still loading.
-    const stored = normalizeNotes(await getMetaValue<unknown>(storageKey));
+    const targetStorageKey = localOnlyRead ? STORAGE_KEY : storageKey;
+    const stored = normalizeNotes(await getMetaValue<unknown>(targetStorageKey));
     let current = mergeNotes(notes, stored);
     if (mode === "merge") {
       return commit(mergeNotes(current, incoming));
     }
-    if (userId && accountReady && !accountMismatch) {
+    if (userId && accountReady && !accountMismatch && !accountOwnershipNeedsConfirmation) {
       // Include cloud-only notes before generating tombstones for replace mode.
       current = mergeNotes(current, await requestCloudNotes("GET"));
     }
@@ -226,7 +266,7 @@ export function useGlobalCareNotes(
       .filter(note => !incomingIds.has(note.id) && !note.deletedAt)
       .map(note => ({ ...note, updatedAt: now, deletedAt: now }));
     return commit(mergeNotes(incoming, tombstones));
-  }, [commit, notes, storageKey]);
+  }, [accountMismatch, accountOwnershipNeedsConfirmation, accountReady, commit, localOnlyRead, notes, ready, storageKey, userId]);
 
   const clearLocalNotes = useCallback(async () => {
     try {

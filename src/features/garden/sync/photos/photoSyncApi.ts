@@ -138,78 +138,112 @@ async function readError(
   return `HTTP ${response.status}`;
 }
 
+const PHOTO_UPLOAD_MAX_ATTEMPTS = 3;
+const PHOTO_UPLOAD_RETRY_DELAYS_MS = [250, 750] as const;
+
+function isRetryablePhotoUploadStatus(status: number): boolean {
+  return [408, 425, 429, 500, 502, 503, 504].includes(status);
+}
+
+function waitForPhotoUploadRetry(delayMs: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, delayMs));
+}
+
+/**
+ * PUT is idempotent for a stable photo ID + plant ID + updatedAt.
+ * Retry only transient transport/server failures. Ownership/tombstone
+ * conflicts (409) and validation errors are permanent and must stop.
+ */
 export async function uploadPhotoToCloud(
   photo: PlantPhoto,
   updatedAt: string,
 ): Promise<void> {
   const startedAt = Date.now();
-  let response: Response;
-  try {
-    response = await fetch(
-      `${API_BASE_URL}/photos/${encodeURIComponent(
-        photo.id,
-      )}`,
-      {
-        method: "PUT",
+  const url = `${API_BASE_URL}/photos/${encodeURIComponent(photo.id)}`;
+  const init: RequestInit = {
+    method: "PUT",
+    credentials: "include",
+    headers: {
+      "Content-Type": photo.mimeType,
+      "X-Plant-Id": photo.plantId,
+      "X-Photo-Width": String(photo.width),
+      "X-Photo-Height": String(photo.height),
+      "X-Photo-Updated-At": updatedAt,
+    },
+    body: photo.blob,
+  };
 
-        credentials:
-          "include",
+  for (let attempt = 1; attempt <= PHOTO_UPLOAD_MAX_ATTEMPTS; attempt += 1) {
+    let response: Response;
+    try {
+      response = await fetch(url, init);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "network error";
+      if (attempt === PHOTO_UPLOAD_MAX_ATTEMPTS) {
+        logGardenSync("photo.upload.network-failed", {
+          durationMs: Date.now() - startedAt,
+          photoId: photo.id,
+          plantId: photo.plantId,
+          blobBytes: photo.blob.size,
+          attempts: attempt,
+          error: message,
+        }, "error");
+        throw error;
+      }
 
-        headers: {
-          "Content-Type":
-            photo.mimeType,
+      const delayMs = PHOTO_UPLOAD_RETRY_DELAYS_MS[attempt - 1];
+      logGardenSync("photo.upload.retry-scheduled", {
+        photoId: photo.id,
+        plantId: photo.plantId,
+        attempt,
+        nextAttempt: attempt + 1,
+        maxAttempts: PHOTO_UPLOAD_MAX_ATTEMPTS,
+        delayMs,
+        reason: "network-error",
+      }, "warn");
+      await waitForPhotoUploadRetry(delayMs);
+      continue;
+    }
 
-          "X-Plant-Id":
-            photo.plantId,
+    if (response.ok) {
+      logGardenSync("photo.upload.completed", {
+        httpStatus: response.status,
+        durationMs: Date.now() - startedAt,
+        photoId: photo.id,
+        plantId: photo.plantId,
+        blobBytes: photo.blob.size,
+        attempts: attempt,
+      });
+      return;
+    }
 
-          "X-Photo-Width":
-            String(
-              photo.width,
-            ),
-
-          "X-Photo-Height":
-            String(
-              photo.height,
-            ),
-
-          "X-Photo-Updated-At":
-            updatedAt,
-        },
-
-        body: photo.blob,
-      },
-    );
-  } catch (error) {
-    logGardenSync("photo.upload.network-failed", {
-      durationMs: Date.now() - startedAt,
-      photoId: photo.id,
-      plantId: photo.plantId,
-      blobBytes: photo.blob.size,
-      error: error instanceof Error ? error.message : "network error",
-    }, "error");
-    throw error;
-  }
-
-  if (!response.ok) {
     const message = await readError(response);
-    logGardenSync("photo.upload.rejected", {
+    if (!isRetryablePhotoUploadStatus(response.status) || attempt === PHOTO_UPLOAD_MAX_ATTEMPTS) {
+      logGardenSync("photo.upload.rejected", {
+        httpStatus: response.status,
+        durationMs: Date.now() - startedAt,
+        photoId: photo.id,
+        plantId: photo.plantId,
+        blobBytes: photo.blob.size,
+        attempts: attempt,
+        reason: message,
+      }, "error");
+      throw new Error(message);
+    }
+
+    const delayMs = PHOTO_UPLOAD_RETRY_DELAYS_MS[attempt - 1];
+    logGardenSync("photo.upload.retry-scheduled", {
       httpStatus: response.status,
-      durationMs: Date.now() - startedAt,
       photoId: photo.id,
       plantId: photo.plantId,
-      blobBytes: photo.blob.size,
+      attempt,
+      nextAttempt: attempt + 1,
+      maxAttempts: PHOTO_UPLOAD_MAX_ATTEMPTS,
+      delayMs,
       reason: message,
-    }, "error");
-    throw new Error(message);
+    }, "warn");
+    await waitForPhotoUploadRetry(delayMs);
   }
-
-  logGardenSync("photo.upload.completed", {
-    httpStatus: response.status,
-    durationMs: Date.now() - startedAt,
-    photoId: photo.id,
-    plantId: photo.plantId,
-    blobBytes: photo.blob.size,
-  });
 }
 
 export async function downloadPhotoFromCloud(

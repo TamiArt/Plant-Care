@@ -24,6 +24,7 @@ import { AuthSheet, useAuth } from "../features/auth";
 import { toggleChecklistLine } from "../features/garden/noteUtils";
 import { isWinterMonth } from "../features/care";
 import { useGlobalCareNotes } from "./components/GlobalNotesScreen";
+import { performSafeLogout } from "./safeLogout";
 import type { Tab } from "./navigation";
 
 interface AppOverlayProps {
@@ -218,6 +219,7 @@ export function AppOverlays(props: AppOverlayProps) {
           key="data-sheet"
           plants={garden.plants}
           globalNotes={globalCareNotes.notes}
+          globalNotesReady={globalCareNotes.ready}
           settings={{ ...DEFAULT_SETTINGS, lastActiveTab: tab }}
           authUser={auth.user}
           authLoading={auth.isLoading}
@@ -235,29 +237,16 @@ export function AppOverlays(props: AppOverlayProps) {
             setAuthSheetOpen(true);
           }}
           onLogout={async () => {
-            const preserveLocalData = accountMismatch || accountOwnershipNeedsConfirmation;
-            if (garden.syncStatus !== "synced" && !preserveLocalData) {
-              return {
-                ok: false,
-                error: "Синхронизация не подтверждена. Выход сейчас заблокирован, чтобы не потерять несинхронизированные данные. Создайте резервную копию v5 и восстановите синхронизацию.",
-              };
-            }
-            const logoutResult = await auth.logout();
-            if (!logoutResult.ok) return logoutResult;
-
-            // When ownership is mismatched or not yet claimed, preserve the
-            // local garden and owner marker so the user can sign into the
-            // correct account. Clearing here would destroy the only copy.
-            if (!preserveLocalData) {
-              const clearResult = await garden.clearGarden();
-              if (!clearResult.ok) {
-                return {
-                  ok: false,
-                  error: "Вы вышли из аккаунта, но локальные данные не удалось очистить. Перезагрузите приложение и повторите выход.",
-                };
-              }
-              await globalCareNotes.clearLocalNotes();
-            }
+            const result = await performSafeLogout({
+              gardenSyncStatus: garden.syncStatus,
+              preserveLocalData: accountMismatch || accountOwnershipNeedsConfirmation,
+              globalNotesReady: globalCareNotes.ready,
+              syncGlobalNotes: globalCareNotes.syncCloud,
+              logout: auth.logout,
+              clearGarden: garden.clearGarden,
+              clearGlobalNotes: globalCareNotes.clearLocalNotes,
+            });
+            if (!result.ok) return result;
 
             setUserDetail(null);
             setEditTarget(null);

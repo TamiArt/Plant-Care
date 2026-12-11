@@ -234,7 +234,6 @@ export async function importGardenBackup(
   try {
     const existingPlants = await plantStore.getAll();
     const existingPhotos = await photoStore.getAll();
-    const existingPlantIds = new Set(existingPlants.map(plant => plant.id));
     const existingPhotoById = new Map(existingPhotos.map(photo => [photo.id, photo]));
 
     for (const photo of photos) {
@@ -271,13 +270,30 @@ export async function importGardenBackup(
       }
     } else {
       for (const plant of plants) {
-        if (!existingPlantIds.has(plant.id)) {
-          await plantStore.put(normalizePlantRecord(plant));
+        const existing = existingPlants.find(item => item.id === plant.id);
+        if (!existing) {
           importedPlantCount += 1;
+          await plantStore.put(normalizePlantRecord(plant));
+        } else {
+          // Merge duplicate IDs instead of silently ignoring the archive.
+          // Histories/gallery/tombstones are reconciled independently from LWW fields.
+          await plantStore.put(normalizePlantRecord(mergeSyncedPlant(existing, plant)));
         }
       }
       for (const photo of photos) {
-        if (!existingPhotoById.has(photo.id)) {
+        const existing = existingPhotoById.get(photo.id);
+        if (!existing) {
+          await photoStore.put(photo);
+          importedPhotoCount += 1;
+          continue;
+        }
+
+        // Preserve a valid local Blob unless the archive carries a newer
+        // photo record. A damaged local Blob can always be repaired by the
+        // validated complete archive, even if its timestamp is older.
+        const existingBlobIsValid = existing.blob instanceof Blob && existing.blob.size > 0;
+        const incomingIsNewer = photo.createdAt > existing.createdAt;
+        if (!existingBlobIsValid || incomingIsNewer) {
           await photoStore.put(photo);
           importedPhotoCount += 1;
         }

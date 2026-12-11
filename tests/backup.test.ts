@@ -196,12 +196,26 @@ test("rejects unsupported and damaged backup files", () => {
   assert.equal(parseBackup("not-json-object").backup, null);
 });
 
-test("merges only plants with new identifiers", () => {
-  const incoming = [plant, { ...plant, id: "plant-2", nickname: "Второе растение" }];
-  const result = mergeBackupPlants([plant], incoming);
+test("merges backup plants by ID, preserving newer local fields and unioning care histories", () => {
+  const current = {
+    ...plant,
+    nickname: "Локальное имя",
+    updatedAt: "2026-07-24T10:00:00.000Z",
+    wateringHistory: ["2026-07-20", "2026-07-23"],
+  };
+  const archived = {
+    ...plant,
+    nickname: "Имя из архива",
+    updatedAt: "2026-07-22T10:00:00.000Z",
+    wateringHistory: ["2026-07-20", "2026-07-21"],
+  };
+  const incoming = [archived, { ...plant, id: "plant-2", nickname: "Второе растение" }];
+  const result = mergeBackupPlants([current], incoming);
 
   assert.equal(result.addedCount, 1);
   assert.deepEqual(result.plants.map(item => item.id), ["plant-1", "plant-2"]);
+  assert.equal(result.plants[0].nickname, "Локальное имя");
+  assert.deepEqual(result.plants[0].wateringHistory, ["2026-07-20", "2026-07-21", "2026-07-23"]);
 });
 
 test("full backup round-trips binary photo Blobs and metadata", async () => {
@@ -442,4 +456,112 @@ test("v5 backup allows preserved orphan photo rows only when their plant record 
     photos: [{ ...photo, plantId: "missing-plant" }],
   };
   assert.equal(parseBackup(orphanWithUnknownPlant).backup, null);
+});
+
+
+test("complete v5 archive can be restored idempotently into an existing desktop garden", async () => {
+  const { clearLocalGarden, getAllPlantRecords, getAllPlantPhotos, importGardenBackup } = await import(
+    "../src/features/garden/repository/gardenRepository.ts"
+  );
+  const activePlants = Array.from({ length: 28 }, (_, index) => ({
+    ...plant,
+    id: `restore-active-${index + 1}`,
+    nickname: `Растение ${index + 1}`,
+    photoId: `restore-photo-${index + 1}`,
+    photoIds: [`restore-photo-${index + 1}`],
+  }));
+  // Add six more active gallery references so the fixture models 34 visible photos.
+  for (let index = 0; index < 6; index += 1) {
+    activePlants[index] = {
+      ...activePlants[index],
+      photoIds: [
+        ...activePlants[index].photoIds,
+        `restore-photo-extra-${index + 1}`,
+      ],
+    };
+  }
+  const deletedPlants = Array.from({ length: 2 }, (_, index) => ({
+    ...plant,
+    id: `restore-deleted-${index + 1}`,
+    nickname: `Удалённое растение ${index + 1}`,
+    deletedAt: `2026-12-0${index + 1}T00:00:00.000Z`,
+    photoId: `deleted-photo-missing-${index + 1}`,
+    photoIds: [`deleted-photo-missing-${index + 1}`],
+  }));
+  const allPlants = [...activePlants, ...deletedPlants];
+  const referencedIds = activePlants.flatMap(item => item.photoIds);
+  const orphanIds = Array.from({ length: 19 }, (_, index) => `restore-orphan-${index + 1}`);
+  const photoIds = [...referencedIds, ...orphanIds];
+  const ownerByPhotoId = new Map<string, string>();
+  for (const activePlant of activePlants) {
+    for (const photoId of activePlant.photoIds) ownerByPhotoId.set(photoId, activePlant.id);
+  }
+  const bytes = new Uint8Array([7, 8, 9, 10]);
+  const photos = photoIds.map((id, index) => ({
+    id,
+    plantId: ownerByPhotoId.get(id) ?? activePlants[index % activePlants.length].id,
+    blob: new Blob([bytes], { type: "image/jpeg" }),
+    mimeType: "image/jpeg",
+    width: 2,
+    height: 2,
+    createdAt: `2026-12-11T08:${String(index).padStart(2, "0")}:00.000Z`,
+  }));
+
+  await clearLocalGarden();
+  try {
+    const first = await importGardenBackup(allPlants, photos, "merge", true);
+    assert.equal(first.importedPlantCount, 30);
+    assert.equal(first.importedPhotoCount, 53);
+    assert.equal((await getAllPlantRecords()).length, 30);
+    assert.equal((await getAllPlantPhotos()).length, 53);
+
+    const second = await importGardenBackup(allPlants, photos, "merge", true);
+    assert.deepEqual(second, { importedPlantCount: 0, importedPhotoCount: 0 });
+    const restoredPhotos = await getAllPlantPhotos();
+    assert.equal(restoredPhotos.length, 53);
+    assert.ok(restoredPhotos.every(photo => photo.blob.size === bytes.length));
+  } finally {
+    await clearLocalGarden();
+  }
+});
+
+test("complete archive repairs an invalid existing photo Blob without deleting other local photos", async () => {
+  const { getGardenDb } = await import("../src/features/garden/repository/gardenDb.ts");
+  const { clearLocalGarden, getAllPlantPhotos, importGardenBackup } = await import(
+    "../src/features/garden/repository/gardenRepository.ts"
+  );
+  await clearLocalGarden();
+  try {
+    const database = await getGardenDb();
+    await database.put("photos", {
+      id: "repair-photo",
+      plantId: plant.id,
+      blob: new Blob([], { type: "image/jpeg" }),
+      mimeType: "image/jpeg",
+      width: 2,
+      height: 2,
+      createdAt: "2026-12-10T08:00:00.000Z",
+    });
+    await database.put("photos", {
+      id: "keep-photo",
+      plantId: plant.id,
+      blob: new Blob([new Uint8Array([1, 2])], { type: "image/jpeg" }),
+      mimeType: "image/jpeg",
+      width: 2,
+      height: 2,
+      createdAt: "2026-12-10T08:00:00.000Z",
+    });
+    const validBlob = new Blob([new Uint8Array([3, 4, 5])], { type: "image/jpeg" });
+    const result = await importGardenBackup([plant], [{
+      id: "repair-photo", plantId: plant.id, blob: validBlob, mimeType: "image/jpeg",
+      width: 2, height: 2, createdAt: "2026-12-09T08:00:00.000Z",
+    }], "merge", true);
+    const photos = await getAllPlantPhotos();
+    assert.equal(result.importedPhotoCount, 1);
+    assert.equal(photos.length, 2);
+    assert.equal(photos.find(photo => photo.id === "repair-photo")?.blob.size, 3);
+    assert.equal(photos.find(photo => photo.id === "keep-photo")?.blob.size, 2);
+  } finally {
+    await clearLocalGarden();
+  }
 });
