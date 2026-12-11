@@ -56,3 +56,15 @@ test("global notes client uses a real YYYY-MM-DD digit pattern for read, add and
   assert.equal(source.split(validDatePattern).length - 1, 3);
   assert.equal(source.includes(String.raw`/^\\d{4}`), false);
 });
+
+
+test("global notes sync refuses acknowledgement before the local account snapshot is ready", () => {
+  const source = readFileSync("src/app/components/GlobalNotesScreen.tsx", "utf8");
+  const sync = source.slice(
+    source.indexOf("const syncCloud"),
+    source.indexOf("useEffect(() => {", source.indexOf("const syncCloud")),
+  );
+  assert.match(sync, /!ready/);
+  assert.match(sync, /!accountReady/);
+  assert.match(sync, /!accountMismatch/);
+});
