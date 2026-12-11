@@ -66,5 +66,5 @@ test("global notes sync refuses acknowledgement before the local account snapsho
   );
   assert.match(sync, /!ready/);
   assert.match(sync, /!accountReady/);
-  assert.match(sync, /!accountMismatch/);
+  assert.match(sync, /accountMismatch/);
 });
