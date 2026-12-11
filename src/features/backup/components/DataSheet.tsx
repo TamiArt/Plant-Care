@@ -78,6 +78,7 @@ interface LocalPhotoStorageDiagnostics {
 export interface DataSheetProps {
   plants: UserPlant[];
   globalNotes: BackupGlobalNote[];
+  globalNotesReady: boolean;
   settings: PlantCareSettings;
   authUser: AuthUser | null;
   authLoading: boolean;
@@ -113,6 +114,7 @@ export interface DataSheetProps {
 export function DataSheet({
   plants,
   globalNotes,
+  globalNotesReady,
   settings,
   authUser,
   authLoading,
@@ -328,6 +330,11 @@ export function DataSheet({
 
   const handleExportBackup = async () => {
     if (exportLoading) return;
+    if (!globalNotesReady) {
+      setStatus("error");
+      setErrorMsg("Общие заметки ещё загружаются. Дождитесь завершения загрузки и повторите экспорт, чтобы архив содержал все заметки.");
+      return;
+    }
     const startedAt = performance.now();
     setExportLoading(true);
     setStatus("idle");
@@ -863,9 +870,15 @@ export function DataSheet({
               Полная копия растений, заметок, настроек и фотографий (Blob) из IndexedDB этого устройства. Храните файл отдельно от телефона.
             </p>
 
+            {!globalNotesReady && (
+              <p role="status" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                Экспорт временно недоступен: загружаем общие заметки, чтобы не создать неполную резервную копию.
+              </p>
+            )}
+
             <button
               type="button"
-              disabled={exportLoading}
+              disabled={exportLoading || !globalNotesReady}
               onClick={() => void handleExportBackup()}
               className="
                 flex
@@ -879,6 +892,7 @@ export function DataSheet({
                 text-sm
                 font-medium
                 text-primary-foreground
+                disabled:cursor-not-allowed disabled:opacity-40
               "
             >
               <Download size={16} />
