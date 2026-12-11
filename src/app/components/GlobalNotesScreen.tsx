@@ -189,8 +189,12 @@ export function useGlobalCareNotes(
 
   const commit = useCallback(async (next: GlobalCareNote[]) => {
     const normalized = normalizeNotes(next);
+    const targetStorageKey = localOnlyRead ? STORAGE_KEY : storageKey;
     try {
-      await setMetaValue(storageKey, normalized);
+      // During account mismatch/unclaimed recovery, keep edits in the legacy
+      // local-only bucket so they remain visible after signing out. Never
+      // write them into the currently authenticated (possibly wrong) account.
+      await setMetaValue(targetStorageKey, normalized);
       setNotes(normalized);
       setError(null);
       if (userId && accountReady && !accountMismatch && !accountOwnershipNeedsConfirmation) {
@@ -208,7 +212,7 @@ export function useGlobalCareNotes(
       setError("Не удалось сохранить заметку. Проверьте свободное место в браузере.");
       return false;
     }
-  }, [accountMismatch, accountOwnershipNeedsConfirmation, accountReady, storageKey, userId]);
+  }, [accountMismatch, accountOwnershipNeedsConfirmation, accountReady, localOnlyRead, storageKey, userId]);
 
   const addNote = useCallback(async (content: string, date: string) => {
     const trimmed = content.trim();
@@ -238,7 +242,8 @@ export function useGlobalCareNotes(
   const replaceNotes = useCallback(async (incoming: GlobalCareNote[], mode: "replace" | "merge") => {
     // Read the latest IndexedDB snapshot so an import cannot race the initial
     // account-scoped load and accidentally discard notes that are still loading.
-    const stored = normalizeNotes(await getMetaValue<unknown>(storageKey));
+    const targetStorageKey = localOnlyRead ? STORAGE_KEY : storageKey;
+    const stored = normalizeNotes(await getMetaValue<unknown>(targetStorageKey));
     let current = mergeNotes(notes, stored);
     if (mode === "merge") {
       return commit(mergeNotes(current, incoming));
@@ -253,7 +258,7 @@ export function useGlobalCareNotes(
       .filter(note => !incomingIds.has(note.id) && !note.deletedAt)
       .map(note => ({ ...note, updatedAt: now, deletedAt: now }));
     return commit(mergeNotes(incoming, tombstones));
-  }, [accountMismatch, accountOwnershipNeedsConfirmation, accountReady, commit, notes, storageKey, userId]);
+  }, [accountMismatch, accountOwnershipNeedsConfirmation, accountReady, commit, localOnlyRead, notes, storageKey, userId]);
 
   const clearLocalNotes = useCallback(async () => {
     try {
