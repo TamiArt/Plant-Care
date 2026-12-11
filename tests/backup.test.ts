@@ -492,10 +492,14 @@ test("complete v5 archive can be restored idempotently into an existing desktop 
   const referencedIds = activePlants.flatMap(item => item.photoIds);
   const orphanIds = Array.from({ length: 19 }, (_, index) => `restore-orphan-${index + 1}`);
   const photoIds = [...referencedIds, ...orphanIds];
+  const ownerByPhotoId = new Map<string, string>();
+  for (const activePlant of activePlants) {
+    for (const photoId of activePlant.photoIds) ownerByPhotoId.set(photoId, activePlant.id);
+  }
   const bytes = new Uint8Array([7, 8, 9, 10]);
   const photos = photoIds.map((id, index) => ({
     id,
-    plantId: activePlants[index % activePlants.length].id,
+    plantId: ownerByPhotoId.get(id) ?? activePlants[index % activePlants.length].id,
     blob: new Blob([bytes], { type: "image/jpeg" }),
     mimeType: "image/jpeg",
     width: 2,

@@ -234,7 +234,6 @@ export async function importGardenBackup(
   try {
     const existingPlants = await plantStore.getAll();
     const existingPhotos = await photoStore.getAll();
-    const existingPlantIds = new Set(existingPlants.map(plant => plant.id));
     const existingPhotoById = new Map(existingPhotos.map(photo => [photo.id, photo]));
 
     for (const photo of photos) {
