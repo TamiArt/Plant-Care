@@ -42,6 +42,8 @@ jobs:
 
       - name: Syntax-check the read-only production D1 preflight
         run: node --check scripts/verify-production-d1-preflight.mjs
+      - name: Syntax-check the local photo tombstone integration check
+        run: node --check scripts/verify-photo-tombstone-migration.mjs
 
       - name: Run tests and build
         run: npm run check
@@ -51,4 +53,5 @@ jobs:
       - name: Validate complete migration chain against isolated local garden D1
         run: |
           npx wrangler d1 migrations apply plantcare-garden-data --local --config worker/wrangler.toml
+          node scripts/verify-photo-tombstone-migration.mjs --local
           npx wrangler d1 migrations list plantcare-garden-data --local --config worker/wrangler.toml
