@@ -81,11 +81,17 @@ A successful Vercel frontend build alone is not evidence that the Worker or D1 i
 
 ## Phase 6 — Controlled restore and two-device acceptance
 
-- [ ] On the phone, confirm the correct account owns the local garden.
-- [ ] Import the validated v5 archive only after Worker and schema health are green.
-- [ ] Wait for explicit server acknowledgement of plant records, every required Blob and global notes.
-- [ ] Sign in on desktop with the same account.
-- [ ] Compare plant counts, photo counts, photo bytes, care histories, per-plant notes, global notes and tombstones.
+The existing desktop backup-import flow is the controlled restore path: it parses the v5 archive, validates all photo payloads, writes plants and Blobs in one IndexedDB transaction, synchronizes global notes, then waits for the authenticated garden sync to acknowledge plant metadata and active gallery Blobs. A failed cloud acknowledgement leaves local data intact and reports that cloud restore is incomplete.
+
+- [x] Confirm the desktop import flow does not report success until global notes and garden sync return successful acknowledgements.
+- [x] Make merge-mode restore reconcile duplicate plant IDs using the same LWW/history/gallery/tombstone merge rules as device sync instead of silently ignoring archive updates.
+- [x] Make merge-mode restore retain valid local photo Blobs, accept newer archive photo records, repair invalid local Blobs from the validated complete archive, and preserve unrelated photo rows.
+- [x] Add an idempotent 30-plant / 53-photo restore regression test, including 28 active plants, 2 deleted records, 34 active gallery references and preserved unreferenced photo rows.
+- [ ] On desktop, sign in to the same account as the phone and verify account ownership is confirmed with no mismatch.
+- [ ] Import the validated v5 archive in **Merge** mode on desktop only after Worker and schema health are green. Do not clear phone IndexedDB.
+- [ ] Wait for explicit server acknowledgement of all 30 plant records, the 34 active gallery photo references/Blobs and 2 global notes. The 19 unreferenced photo rows remain preserved in the local archive but are not uploaded as active gallery photos because no active plant references them; two missing photo references belong only to deleted plants.
+- [ ] Confirm all 53 archive photo rows remain present locally on desktop after import; confirm the active gallery photos render in the desktop UI.
+- [ ] Compare active/deleted plant counts, active gallery photo references, photo Blob integrity, care histories, per-plant notes, global notes and tombstones.
 - [ ] Edit a plant on desktop and verify it on phone.
 - [ ] Edit a plant on phone and verify it on desktop.
 - [ ] Add, replace and delete a photo on each device and verify both directions.

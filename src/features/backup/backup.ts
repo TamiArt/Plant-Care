@@ -2,6 +2,7 @@ import {
   normalizeSupplementalLight,
 } from "../garden/model/carePreferences";
 import { getPlantPhotoIds } from "../garden/model/photos";
+import { mergeSyncedPlant } from "../garden/model/careSyncMerge";
 import { getLastWateredDate, getWateringStatus } from "../garden/model/watering";
 import type {
   PlantLocation,
@@ -101,22 +102,25 @@ export function mergeBackupPlants(
   plants: UserPlant[];
   addedCount: number;
 } {
-  const existingIds =
-    new Set(
-      current.map(plant => plant.id),
-    );
-  const additions =
-    incoming.filter(
-      plant =>
-        !existingIds.has(plant.id),
-    );
+  const mergedById = new Map(current.map(plant => [plant.id, plant]));
+  let addedCount = 0;
+
+  for (const incomingPlant of incoming) {
+    const existing = mergedById.get(incomingPlant.id);
+    if (existing) {
+      mergedById.set(
+        incomingPlant.id,
+        mergeSyncedPlant(existing, incomingPlant),
+      );
+    } else {
+      mergedById.set(incomingPlant.id, incomingPlant);
+      addedCount += 1;
+    }
+  }
 
   return {
-    plants: [
-      ...current,
-      ...additions,
-    ],
-    addedCount: additions.length,
+    plants: [...mergedById.values()],
+    addedCount,
   };
 }
 
