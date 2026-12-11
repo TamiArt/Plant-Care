@@ -10,7 +10,7 @@ This runbook supersedes the older assumptions in `D1_PARALLEL_RECOVERY_PLAN.md` 
 - Production bindings were inspected in the Cloudflare dashboard and match the reviewed Wrangler configuration.
 - Read-only SQL inspection of `plantcare-garden-data` returned only the Cloudflare system table `_cf_KV`. No app tables, migration ledger, or app triggers were present at inspection time.
 - The phone and desktop diagnostics both reported authenticated sessions, HTTP 200 for auth and Worker health, but `schemaReady: false`.
-- The local IndexedDB diagnostic reported 28 active plants, 2 deleted plant records, 55 photo records with non-empty Blobs, and no missing active photo references. These are device-local counts, not cloud counts.
+- The local IndexedDB diagnostic reported 28 active plants, 2 deleted plant records, 55 photo records with non-empty Blobs, 16 unreferenced photo records, and no missing active photo references. These are device-local counts, not cloud counts.
 - No production migration, data import, Worker deployment, or binding change has been performed as part of this recovery.
 
 ## Non-negotiable safety boundaries
@@ -116,7 +116,7 @@ Exit criteria: backup is preserved, both devices are signed into the intended sa
 - Confirm photo metadata references are accepted before photo Blob PUT operations.
 - Verify photo PUT responses and byte lengths; then download representative photos from the other device.
 - Only after the first device's data is confirmed in D1, allow the second device to pull.
-- Preserve unreferenced local photo records until their role is reconciled; do not bulk-delete the 16 currently unreferenced photo records based only on diagnostics.
+- Preserve the 16 unreferenced local photo records in the phone IndexedDB until their role is reconciled; the v5 backup and normal active-gallery sync intentionally omit them. Do not bulk-delete them based only on diagnostics.
 - Verify watering history, notes, deleted plants, gallery order, photo tombstones, and global care notes.
 - Check retries after temporary failure and ensure no duplicate records or data loss.
 
