@@ -79,7 +79,7 @@ export function useGlobalCareNotes(
   const [error, setError] = useState<string | null>(null);
   const storageKey = userId ? `${STORAGE_KEY}:${userId}` : STORAGE_KEY;
   const localOnlyRead = !userId || accountMismatch || accountOwnershipNeedsConfirmation;
-  const contextKey = `${userId ?? "anonymous"}:${accountReady ? "cloud-ready" : "cloud-pending"}:${localOnlyRead ? "local-only" : "account"}`;
+  const contextKey = `${userId ?? "anonymous"}:${accountReady ? "cloud-ready" : "cloud-pending"}:${accountMismatch ? "mismatch" : "matched"}:${accountOwnershipNeedsConfirmation ? "unclaimed" : "claimed"}:${localOnlyRead ? "local-only" : "account"}`;
   const ready = readyContext === contextKey;
 
   useEffect(() => {
