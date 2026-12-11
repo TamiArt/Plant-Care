@@ -193,7 +193,7 @@ export function useGlobalCareNotes(
       await setMetaValue(storageKey, normalized);
       setNotes(normalized);
       setError(null);
-      if (userId && accountReady && !accountMismatch) {
+      if (userId && accountReady && !accountMismatch && !accountOwnershipNeedsConfirmation) {
         try {
           const confirmed = await requestCloudNotes("POST", normalized);
           const finalNotes = mergeNotes(normalized, confirmed);
@@ -208,7 +208,7 @@ export function useGlobalCareNotes(
       setError("Не удалось сохранить заметку. Проверьте свободное место в браузере.");
       return false;
     }
-  }, [accountMismatch, accountReady, storageKey, userId]);
+  }, [accountMismatch, accountOwnershipNeedsConfirmation, accountReady, storageKey, userId]);
 
   const addNote = useCallback(async (content: string, date: string) => {
     const trimmed = content.trim();
@@ -243,7 +243,7 @@ export function useGlobalCareNotes(
     if (mode === "merge") {
       return commit(mergeNotes(current, incoming));
     }
-    if (userId && accountReady && !accountMismatch) {
+    if (userId && accountReady && !accountMismatch && !accountOwnershipNeedsConfirmation) {
       // Include cloud-only notes before generating tombstones for replace mode.
       current = mergeNotes(current, await requestCloudNotes("GET"));
     }
@@ -253,7 +253,7 @@ export function useGlobalCareNotes(
       .filter(note => !incomingIds.has(note.id) && !note.deletedAt)
       .map(note => ({ ...note, updatedAt: now, deletedAt: now }));
     return commit(mergeNotes(incoming, tombstones));
-  }, [commit, notes, storageKey]);
+  }, [accountMismatch, accountOwnershipNeedsConfirmation, accountReady, commit, notes, storageKey, userId]);
 
   const clearLocalNotes = useCallback(async () => {
     try {
