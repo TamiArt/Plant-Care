@@ -261,7 +261,13 @@ export async function importGardenBackup(
         await plantStore.put(normalizePlantRecord(plant));
         importedPlantCount += 1;
       }
+      const activeGalleryPhotoIds = new Set(
+        (await plantStore.getAll())
+          .filter(plant => plant.deletedAt === null)
+          .flatMap(plant => getPlantPhotoIds(plant)),
+      );
       for (const photo of photos) {
+        if (!activeGalleryPhotoIds.has(photo.id)) continue;
         // When the archive is incomplete, never overwrite an existing local
         // Blob with an older snapshot that cannot prove photo-store completeness.
         if (!photosComplete && existingPhotoById.has(photo.id)) continue;
@@ -280,7 +286,13 @@ export async function importGardenBackup(
           await plantStore.put(normalizePlantRecord(mergeSyncedPlant(existing, plant)));
         }
       }
+      const activeGalleryPhotoIds = new Set(
+        (await plantStore.getAll())
+          .filter(plant => plant.deletedAt === null)
+          .flatMap(plant => getPlantPhotoIds(plant)),
+      );
       for (const photo of photos) {
+        if (!activeGalleryPhotoIds.has(photo.id)) continue;
         const existing = existingPhotoById.get(photo.id);
         if (!existing) {
           await photoStore.put(photo);
