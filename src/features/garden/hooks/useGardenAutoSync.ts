@@ -302,14 +302,21 @@ export function useGardenAutoSync({
           // A missing marker does not prove that a populated local garden
           // belongs to the currently signed-in account. Require an explicit
           // user confirmation before associating existing local data.
-          const [localPlants, localPhotos] = await Promise.all([
+          const [localPlants, localPhotos, legacyGlobalNotes] = await Promise.all([
             getAllPlantRecords(),
             getAllPlantPhotos(),
+            getMetaValue<unknown>("garden:globalCareNotes"),
           ]);
-          if (localPlants.length > 0 || localPhotos.length > 0) {
+          const legacyGlobalNoteCount = Array.isArray(legacyGlobalNotes)
+            ? legacyGlobalNotes.length
+            : legacyGlobalNotes === undefined || legacyGlobalNotes === null
+              ? 0
+              : 1;
+          if (localPlants.length > 0 || localPhotos.length > 0 || legacyGlobalNoteCount > 0) {
             logGardenSync("account.ownership-confirmation-required", {
               localPlantCount: localPlants.length,
               localPhotoCount: localPhotos.length,
+              legacyGlobalNoteCount,
             }, "warn");
             if (active) {
               setAccountOwnershipNeedsConfirmation(true);
