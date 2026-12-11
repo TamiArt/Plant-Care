@@ -83,3 +83,14 @@ test("full backup export is blocked until account-scoped global notes finish loa
   assert.match(handler, /if \(!globalNotesReady\)/);
   assert.match(source, /disabled=\{exportLoading \|\| !globalNotesReady\}/);
 });
+
+
+test("backup import is blocked until local global notes have finished loading", () => {
+  const source = readFileSync("src/features/backup/components/DataSheet.tsx", "utf8");
+  const handler = source.slice(
+    source.indexOf("const handleFile"),
+    source.indexOf("const handleExportBackup"),
+  );
+  assert.match(handler, /if \(!globalNotesReady\)/);
+  assert.match(handler, /Импорт временно заблокирован/);
+});
