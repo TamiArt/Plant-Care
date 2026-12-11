@@ -75,14 +75,16 @@ export function useGlobalCareNotes(
   accountOwnershipNeedsConfirmation = false,
 ) {
   const [notes, setNotes] = useState<GlobalCareNote[]>([]);
-  const [ready, setReady] = useState(false);
+  const [readyContext, setReadyContext] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const storageKey = userId ? `${STORAGE_KEY}:${userId}` : STORAGE_KEY;
   const localOnlyRead = !userId || accountMismatch || accountOwnershipNeedsConfirmation;
+  const contextKey = `${userId ?? "anonymous"}:${accountReady ? "cloud-ready" : "cloud-pending"}:${localOnlyRead ? "local-only" : "account"}`;
+  const ready = readyContext === contextKey;
 
   useEffect(() => {
     setNotes([]);
-    setReady(false);
+    setReadyContext(null);
     setError(null);
   }, [userId]);
 
@@ -111,7 +113,6 @@ export function useGlobalCareNotes(
 
   useEffect(() => {
     let active = true;
-    setReady(false);
     if (!accountReady && !localOnlyRead) return () => { active = false; };
     void (async () => {
       try {
@@ -164,11 +165,11 @@ export function useGlobalCareNotes(
       } catch {
         if (active) setError("Не удалось загрузить общие заметки.");
       } finally {
-        if (active) setReady(true);
+        if (active) setReadyContext(contextKey);
       }
     })();
     return () => { active = false; };
-  }, [accountReady, accountMismatch, accountOwnershipNeedsConfirmation, localOnlyRead, storageKey, userId]);
+  }, [accountReady, accountMismatch, accountOwnershipNeedsConfirmation, contextKey, localOnlyRead, storageKey, userId]);
 
   useEffect(() => {
     if (!userId || !accountReady || accountMismatch) return;
