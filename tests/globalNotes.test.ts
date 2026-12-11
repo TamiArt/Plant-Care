@@ -130,3 +130,19 @@ test("notes edited during account mismatch stay in the shared local-only bucket"
   assert.match(replace, /targetStorageKey = localOnlyRead \? STORAGE_KEY : storageKey/);
   assert.match(replace, /getMetaValue<unknown>\(targetStorageKey\)/);
 });
+
+
+test("global note edits and imports cannot overwrite a snapshot that is still loading", () => {
+  const source = readFileSync("src/app/components/GlobalNotesScreen.tsx", "utf8");
+  const commitStart = source.indexOf("const commit = useCallback");
+  const addStart = source.indexOf("const addNote", commitStart);
+  const commit = source.slice(commitStart, addStart);
+  const replaceStart = source.indexOf("const replaceNotes = useCallback");
+  const clearStart = source.indexOf("const clearLocalNotes", replaceStart);
+  const replace = source.slice(replaceStart, clearStart);
+
+  assert.match(commit, /if \(!ready\)/);
+  assert.match(commit, /Изменение не сохранено/);
+  assert.match(replace, /if \(!ready\)/);
+  assert.match(replace, /Импорт заметок временно заблокирован/);
+});
