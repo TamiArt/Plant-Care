@@ -223,6 +223,7 @@ test("backup import is not reported complete until plants, photo Blobs, and glob
 
 test("production garden migration validates both D1 databases before remote writes and tests photo tombstones locally", () => {
   const workflow = readFileSync(".github/workflows/migrate-production-garden-d1.yml", "utf8");
+  const ci = readFileSync(".github/workflows/ci.yml", "utf8");
   const preflight = readFileSync("scripts/verify-production-d1-preflight.mjs", "utf8");
   const tombstoneCheck = readFileSync("scripts/verify-photo-tombstone-migration.mjs", "utf8");
   const localApply = workflow.indexOf("migrations apply plantcare-garden-data --local");
@@ -230,6 +231,8 @@ test("production garden migration validates both D1 databases before remote writ
   const remotePreflight = workflow.indexOf("verify-production-d1-preflight.mjs --allow-empty-garden");
   const remoteApply = workflow.indexOf("migrations apply plantcare-garden-data --remote");
   assert.ok(localApply >= 0 && localBehaviorCheck > localApply);
+  assert.match(ci, /verify-photo-tombstone-migration\\.mjs --local/);
+  assert.match(ci, /node --check scripts\\/verify-photo-tombstone-migration\\.mjs/);
   assert.ok(remotePreflight >= 0 && remoteApply > remotePreflight);
   assert.match(workflow, /ref: \$\{\{ github\.ref \}\}/);
   assert.match(preflight, /requiredAuthColumns/);
