@@ -72,11 +72,13 @@ export function useGlobalCareNotes(
   userId: string | null,
   accountReady: boolean,
   accountMismatch: boolean,
+  accountOwnershipNeedsConfirmation = false,
 ) {
   const [notes, setNotes] = useState<GlobalCareNote[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const storageKey = userId ? `${STORAGE_KEY}:${userId}` : STORAGE_KEY;
+  const localOnlyRead = !userId || accountMismatch || accountOwnershipNeedsConfirmation;
 
   useEffect(() => {
     setNotes([]);
@@ -87,7 +89,7 @@ export function useGlobalCareNotes(
   const syncCloud = useCallback(async (): Promise<boolean> => {
     // Never report success or clear local data until the account-scoped note
     // snapshot has finished loading from IndexedDB and the cloud.
-    if (!userId || !accountReady || !ready || accountMismatch) return false;
+    if (!userId || !accountReady || !ready || accountMismatch || accountOwnershipNeedsConfirmation) return false;
     try {
       const [localValue, remote] = await Promise.all([
         getMetaValue<unknown>(storageKey),
@@ -105,16 +107,33 @@ export function useGlobalCareNotes(
       setError(cause instanceof Error ? cause.message : "Не удалось синхронизировать общие заметки.");
       return false;
     }
-  }, [accountMismatch, accountReady, ready, storageKey, userId]);
+  }, [accountMismatch, accountOwnershipNeedsConfirmation, accountReady, ready, storageKey, userId]);
 
   useEffect(() => {
     let active = true;
-    if (!accountReady) return () => { active = false; };
+    setReady(false);
+    if (!accountReady && !localOnlyRead) return () => { active = false; };
     void (async () => {
       try {
         const localValue = await getMetaValue<unknown>(storageKey);
         let localNotes = normalizeNotes(localValue);
-        if (userId && !accountMismatch) {
+        if (localOnlyRead) {
+          // During account mismatch, ownership confirmation, or logged-out
+          // recovery, expose only the locally stored notes for backup. Never
+          // send these records to the currently signed-in account.
+          const owner = await getMetaValue<unknown>(ACCOUNT_OWNER_KEY);
+          const ownerScopedKey = typeof owner === "string"
+            ? `${STORAGE_KEY}:${owner}`
+            : storageKey;
+          const [ownerScopedValue, legacyValue] = await Promise.all([
+            getMetaValue<unknown>(ownerScopedKey),
+            getMetaValue<unknown>(STORAGE_KEY),
+          ]);
+          localNotes = mergeNotes(
+            normalizeNotes(ownerScopedValue),
+            normalizeNotes(legacyValue),
+          );
+        } else if (userId && !accountMismatch) {
           const owner = await getMetaValue<unknown>(ACCOUNT_OWNER_KEY);
           if (owner === userId) {
             const legacy = normalizeNotes(await getMetaValue<unknown>(STORAGE_KEY));
@@ -149,7 +168,7 @@ export function useGlobalCareNotes(
       }
     })();
     return () => { active = false; };
-  }, [accountReady, accountMismatch, storageKey, userId]);
+  }, [accountReady, accountMismatch, accountOwnershipNeedsConfirmation, localOnlyRead, storageKey, userId]);
 
   useEffect(() => {
     if (!userId || !accountReady || accountMismatch) return;
