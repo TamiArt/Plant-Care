@@ -147,7 +147,7 @@ jobs:
                   !Array.isArray(result.pendingMigrations) || result.pendingMigrations.length !== 0 ||
                   !Array.isArray(result.migrationLedgerConflicts) || result.migrationLedgerConflicts.length !== 0 ||
                   result.migrationExecutionBlocked !== false) {
-                console.error("Worker deployed, but one or both D1 schemas or the migration ledger are incomplete. Do not import data or enable sync.");
+                console.error("Worker deployed, but one or both D1 schemas or the app migration ledger are incomplete. Do not import data or enable sync.");
                 console.error(JSON.stringify({
                   appSchemaReady: result.appSchemaReady, authSchemaReady: result.authSchemaReady,
                   authMissingTables: result.authMissingTables, authMissingColumns: result.authMissingColumns,
