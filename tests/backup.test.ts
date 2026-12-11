@@ -327,7 +327,7 @@ test("legacy backup import preserves existing local photo Blobs", async () => {
 });
 
 
-test("full backup v5 preserves unreferenced local photo Blobs", async () => {
+test("full backup v5 excludes unreferenced and deleted-plant photo Blobs", async () => {
   const active = { ...plant, photoId: "photo-active", photoIds: ["photo-active"] };
   const deleted = { ...plant, id: "deleted-plant", photoId: null, photoIds: [], deletedAt: "2026-08-01T00:00:00.000Z" };
   const bytes = new Uint8Array([4, 5, 6]);
@@ -345,7 +345,7 @@ test("full backup v5 preserves unreferenced local photo Blobs", async () => {
   assert.equal(parsed.backup?.version, 5);
   assert.equal(parsed.backup?.photosComplete, true);
   assert.deepEqual(parsed.backup?.photos.map(item => item.id), [
-    "photo-active", "photo-unreferenced", "photo-deleted-plant",
+    "photo-active",
   ]);
 });
 
@@ -437,7 +437,7 @@ test("v5 backup rejects a photo whose plantId differs from the active gallery ow
   assert.equal(parseBackup(corrupted).backup, null);
 });
 
-test("v5 backup allows preserved orphan photo rows only when their plant record exists", () => {
+test("v5 backup drops orphan photo rows even when their plant record exists", () => {
   const photo = {
     id: "orphan-photo",
     plantId: "plant-1",
@@ -449,7 +449,7 @@ test("v5 backup allows preserved orphan photo rows only when their plant record 
     dataBase64: "AQID",
   };
   const backup = createBackup([plant], undefined, [], [photo]);
-  assert.equal(parseBackup(backup).backup?.photos.length, 1);
+  assert.equal(parseBackup(backup).backup?.photos.length, 0);
 
   const orphanWithUnknownPlant = {
     ...backup,
@@ -511,14 +511,14 @@ test("complete v5 archive can be restored idempotently into an existing desktop 
   try {
     const first = await importGardenBackup(allPlants, photos, "merge", true);
     assert.equal(first.importedPlantCount, 30);
-    assert.equal(first.importedPhotoCount, 53);
+    assert.equal(first.importedPhotoCount, 34);
     assert.equal((await getAllPlantRecords()).length, 30);
-    assert.equal((await getAllPlantPhotos()).length, 53);
+    assert.equal((await getAllPlantPhotos()).length, 34);
 
     const second = await importGardenBackup(allPlants, photos, "merge", true);
     assert.deepEqual(second, { importedPlantCount: 0, importedPhotoCount: 0 });
     const restoredPhotos = await getAllPlantPhotos();
-    assert.equal(restoredPhotos.length, 53);
+    assert.equal(restoredPhotos.length, 34);
     assert.ok(restoredPhotos.every(photo => photo.blob.size === bytes.length));
   } finally {
     await clearLocalGarden();
@@ -552,15 +552,17 @@ test("complete archive repairs an invalid existing photo Blob without deleting o
       createdAt: "2026-12-10T08:00:00.000Z",
     });
     const validBlob = new Blob([new Uint8Array([3, 4, 5])], { type: "image/jpeg" });
-    const result = await importGardenBackup([plant], [{
+    const result = await importGardenBackup([{
+      ...plant, photoId: "repair-photo", photoIds: ["repair-photo"],
+    }], [{
       id: "repair-photo", plantId: plant.id, blob: validBlob, mimeType: "image/jpeg",
       width: 2, height: 2, createdAt: "2026-12-09T08:00:00.000Z",
     }], "merge", true);
     const photos = await getAllPlantPhotos();
     assert.equal(result.importedPhotoCount, 1);
-    assert.equal(photos.length, 2);
+    assert.equal(photos.length, 1);
     assert.equal(photos.find(photo => photo.id === "repair-photo")?.blob.size, 3);
-    assert.equal(photos.find(photo => photo.id === "keep-photo")?.blob.size, 2);
+    assert.equal(photos.some(photo => photo.id === "keep-photo"), false);
   } finally {
     await clearLocalGarden();
   }
