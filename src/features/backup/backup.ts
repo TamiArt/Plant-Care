@@ -77,7 +77,7 @@ export interface PlantCareBackup {
   plants: UserPlant[];
   photos: BackupPhoto[];
   photosIncluded: boolean;
-  /** True only when every local IndexedDB photo Blob was exported, including unreferenced records. */
+  /** True when every photo referenced by an active plant gallery was exported. */
   photosComplete: boolean;
   wateringSnapshots: WateringBackupSnapshot[];
   globalNotes?: BackupGlobalNote[];
@@ -318,23 +318,22 @@ export async function createFullBackup(
     [...new Set(getPlantPhotoIds(plant))].map(photoId => ({ plant, photoId })),
   );
 
-  // Every active gallery reference must have a matching local Blob.
-  for (const { plant, photoId } of references) {
+  // A complete backup contains only photos that are currently visible in
+  // active plants' galleries. Orphaned and deleted photos are not retained.
+  const photosToExport = references.map(({ plant, photoId }) => {
     const photo = photoById.get(photoId);
     if (!photo || photo.plantId !== plant.id) {
       throw new Error("Не найдена локальная фотография " + photoId + " растения " + plant.id + ". Полная резервная копия не создана.");
     }
-  }
-
-  // Preserve every IndexedDB photo row, not only photos currently referenced
-  // by active plants. Unreferenced records may still be needed for recovery.
-  const seenPhotoIds = new Set<string>();
-  for (const photo of photos) {
-    if (!photo.id || !photo.plantId || seenPhotoIds.has(photo.id)) {
-      throw new Error("В локальном архиве обнаружен пустой или повторяющийся ID фотографии.");
-    }
     if (!(photo.blob instanceof Blob) || photo.blob.size <= 0) {
       throw new Error("Фотография " + photo.id + " не содержит корректный Blob. Полная резервная копия не создана.");
+    }
+    return photo;
+  });
+  const seenPhotoIds = new Set<string>();
+  for (const photo of photosToExport) {
+    if (!photo.id || !photo.plantId || seenPhotoIds.has(photo.id)) {
+      throw new Error("В локальном архиве обнаружен пустой или повторяющийся ID фотографии.");
     }
     seenPhotoIds.add(photo.id);
   }
@@ -357,7 +356,7 @@ export async function createFullBackup(
     wateringSnapshots: createWateringSnapshots(plants, estimatedAt),
     globalNotes,
   }, null, 2)).byteLength;
-  const estimatedPhotoBytes = photos.reduce((total, photo) => {
+  const estimatedPhotoBytes = photosToExport.reduce((total, photo) => {
     const base64Bytes = 4 * Math.ceil(photo.blob.size / 3);
     const chunkCount = Math.ceil(base64Bytes / PHOTO_BASE64_CHUNK_SIZE);
     // Each pretty-printed JSON chunk also costs quotes, comma/newline and
@@ -373,7 +372,7 @@ export async function createFullBackup(
   validateBackupFileSize(metadataBytes + estimatedPhotoBytes + 4096);
 
   // Read independent IndexedDB Blobs concurrently instead of serially.
-  const exportedPhotos = await Promise.all(photos.map(async photo => ({
+  const exportedPhotos = await Promise.all(photosToExport.map(async photo => ({
     id: photo.id,
     plantId: photo.plantId,
     mimeType: photo.mimeType || photo.blob.type || "application/octet-stream",
@@ -566,7 +565,11 @@ export function parseBackup(
         return { backup: null, error: "Размер фотографии " + item.id + " не соответствует её данным." };
       }
       seenPhotoIds.add(item.id);
-      photos.push({ ...item, dataBase64: photoBase64 } as unknown as BackupPhoto);
+      // Validate legacy archive entries, but retain only photos referenced by
+      // an active plant. This removes deleted/orphaned photos on import.
+      if (photoReferenceOwners.has(item.id)) {
+        photos.push({ ...item, dataBase64: photoBase64 } as unknown as BackupPhoto);
+      }
     }
   }
 
