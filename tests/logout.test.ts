@@ -90,3 +90,22 @@ test("backup import is blocked until local global notes have finished loading", 
   assert.match(source, /const backup = result\.backup;\s+if \(!globalNotesReady\)/);
   assert.match(source, /Импорт временно заблокирован/);
 });
+
+
+test("failed authentication logout never reaches local garden or photo cleanup", () => {
+  const source = readFileSync("src/app/AppOverlays.tsx", "utf8");
+  const logoutHandler = source.slice(
+    source.indexOf("onLogout={async () =>"),
+    source.indexOf("onImport={"),
+  );
+
+  const authLogout = logoutHandler.indexOf("await auth.logout()");
+  const authFailureReturn = logoutHandler.indexOf("if (!logoutResult.ok) return logoutResult");
+  const gardenClear = logoutHandler.indexOf("await garden.clearGarden()");
+  const notesClear = logoutHandler.indexOf("await globalCareNotes.clearLocalNotes()");
+
+  assert.ok(authLogout > -1);
+  assert.ok(authFailureReturn > authLogout && authFailureReturn < gardenClear);
+  assert.ok(gardenClear > authFailureReturn);
+  assert.ok(notesClear > gardenClear);
+});
