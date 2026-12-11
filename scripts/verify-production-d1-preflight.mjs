@@ -96,6 +96,23 @@ if (!process.env.CLOUDFLARE_API_TOKEN || !process.env.CLOUDFLARE_ACCOUNT_ID) {
 
 assertColumns(authDatabase, requiredAuthColumns);
 
+const authTables = execute(
+  authDatabase,
+  "SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('user','session','account','verification') ORDER BY name",
+).map((row) => row.name);
+if (JSON.stringify(authTables) !== JSON.stringify(["account", "session", "user", "verification"])) {
+  throw new Error(`Auth D1 required tables are incomplete: ${JSON.stringify(authTables)}`);
+}
+
+const authGardenTables = execute(
+  authDatabase,
+  "SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('plants','plant_photos','global_care_notes','app_users') ORDER BY name",
+).map((row) => row.name);
+if (authGardenTables.length > 0) {
+  throw new Error(`Authentication D1 unexpectedly contains garden tables: ${authGardenTables.join(", ")}`);
+}
+
+
 const gardenSchemaObjects = execute(
   appDatabase,
   "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
@@ -129,14 +146,6 @@ if (JSON.stringify(appTables) !== JSON.stringify(["app_users", "global_care_note
   throw new Error(`Garden D1 required tables are incomplete: ${JSON.stringify(appTables)}`);
 }
 
-const authTables = execute(
-  authDatabase,
-  "SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('user','session','account','verification') ORDER BY name",
-).map((row) => row.name);
-if (JSON.stringify(authTables) !== JSON.stringify(["account", "session", "user", "verification"])) {
-  throw new Error(`Auth D1 required tables are incomplete: ${JSON.stringify(authTables)}`);
-}
-
 const triggers = execute(
   appDatabase,
   "SELECT name, tbl_name FROM sqlite_schema WHERE type = 'trigger'",
@@ -154,14 +163,6 @@ const unsafe = triggers
   );
 if (unsafe.length) {
   throw new Error(`Garden D1 contains unsafe photo deletion triggers: ${unsafe.join(", ")}`);
-}
-
-const authGardenTables = execute(
-  authDatabase,
-  "SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('plants','plant_photos','global_care_notes','app_users') ORDER BY name",
-).map((row) => row.name);
-if (authGardenTables.length > 0) {
-  throw new Error(`Authentication D1 unexpectedly contains garden tables: ${authGardenTables.join(", ")}`);
 }
 
 console.log("Read-only production D1 preflight passed: exact garden migration ledger, required garden/auth tables and columns, safe photo tombstones, and no garden tables in AUTH_DB.");
