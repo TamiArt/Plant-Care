@@ -230,7 +230,18 @@ export function AppOverlays(props: AppOverlayProps) {
           syncStatus={garden.syncStatus}
           syncError={garden.syncError}
           lastSyncedAt={garden.lastSyncedAt}
-          onSync={() => { void syncNow(); }}
+          onSync={async () => {
+            const [gardenResult, notesSynced] = await Promise.all([
+              syncNow(),
+              globalCareNotes.syncCloud(),
+            ]);
+            return gardenResult.ok && notesSynced
+              ? gardenResult
+              : {
+                  ok: false,
+                  error: gardenResult.error ?? globalCareNotes.error ?? "Не удалось синхронизировать все данные.",
+                };
+          }}
           onOpenAuth={() => {
             setAuthNotice(null);
             setDataSheetOpen(false);
