@@ -177,7 +177,7 @@ export async function handleGetPhotoSyncDiagnostics(
   if (!user) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const rateLimitResponse = await enforceUserRateLimit(env, user.id, 1);
+  const rateLimitResponse = await enforceUserRateLimit(env, user.id);
   if (rateLimitResponse) return rateLimitResponse;
 
   // Diagnostics must remain useful while the schema guard blocks writes.
