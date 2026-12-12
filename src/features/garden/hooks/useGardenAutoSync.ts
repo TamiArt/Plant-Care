@@ -225,7 +225,6 @@ export function useGardenAutoSync({
     setReadyUserId(null);
     setAccountMismatch(false);
     setAccountOwnershipNeedsConfirmation(false);
-    needsPushRef.current = false;
     initializedUserRef.current = userId;
     verifiedAccountOwnerUserRef.current = null;
     logGardenSync("account.ownership-check.started", { ownerMarkerKeyAvailable: true });
