@@ -130,6 +130,7 @@ test("Worker independently blocks plant and photo writes when the D1 schema is i
 test("manual production Worker deployment requires both D1 schemas to be ready", () => {
   const workflow = readFileSync(".github/workflows/deploy-production-worker.yml", "utf8");
   assert.match(workflow, /manual-sync-rate-limit-primary-photo-v1/);
+  assert.match(workflow, /result\.apiRateLimitConfigured !== true/);
   assert.match(workflow, /result\.schemaReady !== true \|\| result\.appSchemaReady !== true \|\| result\.authSchemaReady !== true/);
   assert.match(workflow, /one or both D1 schemas or the app migration ledger are incomplete/);
   assert.match(workflow, /result\.migrationLedgerAvailable !== true/);
