@@ -2,55 +2,43 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-test("cross-device changes refresh when the app regains focus or visibility", () => {
+test("cloud sync runs on app initialization and after local changes, without focus polling", () => {
   const source = readFileSync(
     "src/features/garden/hooks/useGardenAutoSync.ts",
     "utf8",
   );
 
-  assert.match(source, /addEventListener\("focus"/);
-  assert.match(source, /addEventListener\("visibilitychange"/);
-  assert.match(source, /runRefresh\(\)/);
-  assert.match(source, /refreshFromCloud/);
-});
-
-test("visible sessions periodically pull cloud changes and reconnect pushes local edits", () => {
-  const source = readFileSync(
-    "src/features/garden/hooks/useGardenAutoSync.ts",
-    "utf8",
-  );
-
-  assert.match(source, /setInterval\(refreshIfDue, 60_000\)/);
-  assert.match(source, /addEventListener\("online", handleOnline\)/);
+  assert.match(source, /initialSyncStartedForUserRef\.current = userId/);
+  assert.match(source, /previousChangeVersionRef\.current = localChangeVersion/);
   assert.match(source, /void runSync\(\)/);
-  assert.match(source, /removeEventListener\("focus"/);
-  assert.match(source, /clearInterval\(intervalId\)/);
+  assert.doesNotMatch(source, /addEventListener\("focus"/);
+  assert.doesNotMatch(source, /addEventListener\("visibilitychange"/);
+  assert.doesNotMatch(source, /setInterval\(/);
+  assert.doesNotMatch(source, /addEventListener\("online"/);
 });
 
-test("cloud refresh is throttled and skipped while the document is hidden", () => {
+test("a sync run has a strict follow-up pass limit and does not retry failures automatically", () => {
   const source = readFileSync(
     "src/features/garden/hooks/useGardenAutoSync.ts",
     "utf8",
   );
 
-  assert.match(source, /document\.visibilityState !== "visible"/);
-  assert.match(source, /now - lastRefreshAttemptAtRef\.current < 15_000/);
-});
-
-
-test("a failed local push is retried on focus but not on the background timer", () => {
-  const source = readFileSync(
-    "src/features/garden/hooks/useGardenAutoSync.ts",
-    "utf8",
-  );
-
+  assert.match(source, /const maxPassesPerRun = 2/);
+  assert.match(source, /pass < maxPassesPerRun/);
+  assert.match(source, /orchestrator\.push-follow-up-deferred/);
   assert.match(source, /needsPushRef\.current = !result\.ok/);
-  assert.match(source, /const refreshIfDue = \(retryPendingPush = false\)/);
-  assert.match(source, /if \(needsPushRef\.current\)[\s\S]*?if \(retryPendingPush\) void runSync\(\)/);
-  assert.match(source, /const handleFocus = \(\) => refreshIfDue\(true\)/);
-  assert.match(source, /setInterval\(refreshIfDue, 60_000\)/);
+  assert.doesNotMatch(source, /setInterval\(/);
 });
 
+test("settings retain an explicit manual sync action", () => {
+  const app = readFileSync("src/app/App.tsx", "utf8");
+  const card = readFileSync("src/features/backup/components/SyncStatusCard.tsx", "utf8");
+
+  assert.match(app, /syncNow=\{syncNow\}/);
+  assert.match(card, /onClick=\{onSync\}/);
+  assert.match(card, /Синхронизировать/);
+  assert.match(card, /после изменений и по кнопке синхронизации/);
+});
 
 test("local garden ownership is verified before syncing to an account", () => {
   const source = readFileSync(
