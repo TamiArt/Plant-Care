@@ -12,7 +12,6 @@ import {
   getMetaValue,
   setMetaValue,
 } from "../repository/gardenRepository";
-import { finishPullAfterQueuedPush } from "./finishPullAfterQueuedPush";
 
 export interface AutoSyncResult {
   ok: boolean;
@@ -26,7 +25,6 @@ export interface UseGardenAutoSyncOptions {
   gardenLoading: boolean;
   localChangeVersion: number;
   syncWithCloud: () => Promise<AutoSyncResult>;
-  refreshFromCloud: () => Promise<AutoSyncResult>;
 }
 
 const ACCOUNT_OWNER_META_KEY = "garden:accountOwnerUserId";
@@ -38,7 +36,7 @@ function lastSyncMetaKey(userId: string): string {
 /**
  * Event-driven sync policy:
  * - perform one cloud reconciliation after the authenticated local garden is ready;
- * - refresh remote changes on focus/visibility and periodically while visible;
+ * - refresh the cloud snapshot only during initial reconciliation or an explicit sync;
  * - synchronize after a successful local garden mutation;
  * - keep manual sync available through syncNow;
  * - if a new local mutation happens during an active sync, queue one pass;
@@ -53,11 +51,9 @@ export function useGardenAutoSync({
   gardenLoading,
   localChangeVersion,
   syncWithCloud,
-  refreshFromCloud,
 }: UseGardenAutoSyncOptions) {
   const runningRef = useRef(false);
-  // Shared promise for either an active push or pull. Callers must await the
-  // actual operation and any push queued while a pull was in progress.
+  // Share one active sync promise so concurrent UI events cannot start parallel writes.
   const activeOperationPromiseRef = useRef<Promise<AutoSyncResult> | null>(null);
   const pendingRef = useRef(false);
   const needsPushRef = useRef(false);
@@ -126,7 +122,7 @@ export function useGardenAutoSync({
 
     runningRef.current = true;
     const startedAt = Date.now();
-    logGardenSync("orchestrator.push.started", { trigger: "initial-or-local-change-or-manual" });
+    logGardenSync("orchestrator.push.started", { trigger: "app-open-or-local-change-or-manual" });
     const syncPromise = (async (): Promise<AutoSyncResult> => {
       let result: AutoSyncResult = { ok: true };
       let pass = 0;
@@ -134,7 +130,16 @@ export function useGardenAutoSync({
       do {
         pendingRef.current = false;
         pass += 1;
-        result = await syncWithCloud();
+        try {
+          result = await syncWithCloud();
+        } catch (error) {
+          result = {
+            ok: false,
+            error: error instanceof Error
+              ? error.message
+              : "Не удалось выполнить синхронизацию.",
+          };
+        }
         needsPushRef.current = !result.ok;
 
         if (result.syncedAt) {
@@ -187,68 +192,6 @@ export function useGardenAutoSync({
     syncWithCloud,
     userId,
   ]);
-
-  const runRefresh = useCallback(async (): Promise<AutoSyncResult> => {
-    if (!canSync || !userId) {
-      logGardenSync("orchestrator.pull-blocked", {
-        authenticated: Boolean(userId),
-        authLoading,
-        gardenLoading,
-        accountMismatch,
-        readyUser: Boolean(readyUserId),
-        reason: !userId ? "no-authenticated-user" : authLoading ? "auth-loading" : gardenLoading ? "garden-loading" : accountMismatch ? "account-owner-mismatch" : "account-owner-not-verified",
-      }, "warn");
-      return { ok: false, error: "Синхронизация пока недоступна." };
-    }
-
-    // A full push already includes a fresh server snapshot. If any operation
-    // is active, share its promise instead of reporting a premature failure.
-    if (runningRef.current) {
-      logGardenSync("orchestrator.pull-joined-active-operation");
-      return activeOperationPromiseRef.current ?? {
-        ok: false,
-        error: "Синхронизация уже выполняется; результат пока недоступен.",
-      };
-    }
-
-    runningRef.current = true;
-    const startedAt = Date.now();
-    logGardenSync("orchestrator.pull.started", { trigger: "focus-visibility-or-periodic" });
-    const refreshPromise = (async (): Promise<AutoSyncResult> => {
-      let result: AutoSyncResult = { ok: false, error: "Не удалось обновить сад из облака." };
-      try {
-        result = await refreshFromCloud();
-        logGardenSync(result.ok ? "orchestrator.pull.completed" : "orchestrator.pull.failed", {
-          durationMs: Date.now() - startedAt,
-          syncedAt: result.syncedAt ?? null,
-          error: result.error ?? null,
-        }, result.ok ? "info" : "error");
-        if (result.syncedAt) {
-          setLastSyncedAt(result.syncedAt);
-          try {
-            await setMetaValue(lastSyncMetaKey(userId), result.syncedAt);
-          } catch {
-            // The server refresh succeeded; local timestamp is only a hint.
-          }
-        }
-      } finally {
-        runningRef.current = false;
-        activeOperationPromiseRef.current = null;
-      }
-
-      // A local mutation/import may have arrived during the pull. Do not let
-      // the waiting caller resolve until the queued push is acknowledged.
-      const shouldFlushQueuedPush = pendingRef.current && canSync;
-      if (shouldFlushQueuedPush) pendingRef.current = false;
-      return await finishPullAfterQueuedPush(
-        result,
-        shouldFlushQueuedPush,
-        runSync,
-      );
-    })();
-    activeOperationPromiseRef.current = refreshPromise;
-    return refreshPromise;
-  }, [accountMismatch, authLoading, canSync, gardenLoading, readyUserId, refreshFromCloud, runSync, userId]);
 
   useEffect(() => {
     if (authLoading || gardenLoading) {
@@ -482,7 +425,6 @@ export function useGardenAutoSync({
 
   return {
     syncNow: runSync,
-    refreshNow: runRefresh,
     initialSyncReady,
     lastSyncedAt,
     accountMismatch,
