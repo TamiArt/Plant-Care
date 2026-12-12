@@ -15,6 +15,9 @@ test("cloud sync runs on app initialization and after local changes, without foc
   assert.doesNotMatch(source, /addEventListener\("visibilitychange"/);
   assert.doesNotMatch(source, /setInterval\(/);
   assert.doesNotMatch(source, /addEventListener\("online"/);
+  assert.match(source, /window\.setTimeout/);
+  assert.match(source, /window\.clearTimeout/);
+  assert.match(source, /}, 1_000\)/);
 });
 
 test("a sync run has a strict follow-up pass limit and does not retry failures automatically", () => {
