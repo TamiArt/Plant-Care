@@ -52,6 +52,7 @@ export async function uploadLocalPhotos(
   }
 
   const errors: Error[] = [];
+  let attemptedPhotoCount = 0;
 
   for (const photo of photos) {
     const plant =
@@ -77,6 +78,7 @@ export async function uploadLocalPhotos(
       continue;
     }
 
+    attemptedPhotoCount += 1;
     logGardenSync("photo.upload-item.started", {
       photoId: photo.id,
       plantId: plant.id,
@@ -123,7 +125,7 @@ export async function uploadLocalPhotos(
    * The sync still fails, so local metadata is never replaced prematurely.
    */
   logGardenSync(errors.length ? "photo.upload-batch.failed" : "photo.upload-batch.completed", {
-    attemptedPhotoCount: photos.filter(photo => plants.some(plant => plant.deletedAt === null && getPlantPhotoIds(plant).includes(photo.id) && photo.plantId === plant.id && photo.blob instanceof Blob && photo.blob.size > 0)).length,
+    attemptedPhotoCount,
     localPhotoCount: photos.length,
     failedPhotoCount: errors.length,
   }, errors.length ? "error" : "info");
