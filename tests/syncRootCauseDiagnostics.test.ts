@@ -64,6 +64,8 @@ test("sync is fail-closed when the deployed Worker or D1 schema is not verified"
   const worker = readFileSync("worker/index.ts", "utf8");
   const mobileUi = readFileSync("src/features/backup/components/DataSheet.tsx", "utf8");
   assert.match(client, /schemaReady = record\.schemaReady === true/);
+  assert.match(client, /apiRateLimitConfigured = record\.apiRateLimitConfigured === true/);
+  assert.match(client, /api-rate-limit-unavailable/);
   assert.match(client, /throw new Error\(/);
   assert.match(client, /database-schema-incomplete/);
   assert.match(worker, /inspectD1Schema\(env\.DB\)/);
