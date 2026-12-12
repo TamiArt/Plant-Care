@@ -104,6 +104,13 @@ export async function getPhotoMembershipDiagnostics(
   return issues;
 }
 
+export class PhotoRateLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PhotoRateLimitError";
+  }
+}
+
 export interface RemotePhoto {
   blob: Blob;
 
@@ -142,7 +149,7 @@ const PHOTO_UPLOAD_MAX_ATTEMPTS = 3;
 const PHOTO_UPLOAD_RETRY_DELAYS_MS = [250, 750] as const;
 
 function isRetryablePhotoUploadStatus(status: number): boolean {
-  return [408, 425, 429, 500, 502, 503, 504].includes(status);
+  return [408, 425, 500, 502, 503, 504].includes(status);
 }
 
 function waitForPhotoUploadRetry(delayMs: number): Promise<void> {
@@ -218,6 +225,15 @@ export async function uploadPhotoToCloud(
     }
 
     const message = await readError(response);
+    if (response.status === 429) {
+      logGardenSync("photo.upload.rate-limited", {
+        httpStatus: 429,
+        durationMs: Date.now() - startedAt,
+        photoId: photo.id,
+        plantId: photo.plantId,
+      }, "warn");
+      throw new PhotoRateLimitError(message);
+    }
     if (!isRetryablePhotoUploadStatus(response.status) || attempt === PHOTO_UPLOAD_MAX_ATTEMPTS) {
       logGardenSync("photo.upload.rejected", {
         httpStatus: response.status,
@@ -278,6 +294,13 @@ export async function downloadPhotoFromCloud(
 
   if (!response.ok) {
     const message = await readError(response);
+    if (response.status === 429) {
+      logGardenSync("photo.download.rate-limited", {
+        httpStatus: 429,
+        durationMs: Date.now() - startedAt,
+      }, "warn");
+      throw new PhotoRateLimitError(message);
+    }
     logGardenSync("photo.download.rejected", {
       httpStatus: response.status,
       durationMs: Date.now() - startedAt,
