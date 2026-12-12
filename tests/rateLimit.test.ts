@@ -3,19 +3,19 @@ import test from "node:test";
 import { enforceUserRateLimit } from "../worker/auth.ts";
 
 test("per-user rate limit allows requests while the Cloudflare binding allows them", async () => {
-  let received: { key: string; delta?: number } | null = null;
+  let received: { key: string } | null = null;
   const env = {
     APP_ENV: "production",
     API_RATE_LIMITER: {
-      limit: async (options: { key: string; delta?: number }) => {
+      limit: async (options: { key: string }) => {
         received = options;
         return { success: true };
       },
     },
   } as never;
 
-  assert.equal(await enforceUserRateLimit(env, "account-123", 5), null);
-  assert.deepEqual(received, { key: "account-123", delta: 5 });
+  assert.equal(await enforceUserRateLimit(env, "account-123"), null);
+  assert.deepEqual(received, { key: "account-123" });
 });
 
 test("rate limit rejection returns 429 and Retry-After", async () => {
