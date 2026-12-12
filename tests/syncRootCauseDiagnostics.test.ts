@@ -8,13 +8,12 @@ test("sync logs every gate that can prevent cloud synchronization", () => {
     "orchestrator.gate-open",
     "orchestrator.gate-closed",
     "orchestrator.push-blocked",
-    "orchestrator.pull-blocked",
     "orchestrator.initialization-waiting",
     "account.ownership-check.started",
     "account.ownership-check.completed",
     "account.ownership-check-failed",
     "account.sync-ready",
-    "orchestrator.listeners-attached",
+    "orchestrator.push-follow-up-deferred",
   ]) assert.ok(source.includes(event), `missing diagnostic event: ${event}`);
 });
 
@@ -22,10 +21,10 @@ test("frontend checks the exact deployed Worker build and D1 health before sync"
   const client = readFileSync("src/features/garden/sync/syncRepository.ts", "utf8");
   const worker = readFileSync("worker/index.ts", "utf8");
   assert.match(client, /\/health/);
-  assert.match(client, /account-sync-auth-db-global-notes-v1/);
+  assert.match(client, /manual-sync-rate-limit-primary-photo-v1/);
   assert.match(client, /worker\.runtime-version-mismatch/);
   assert.match(worker, /url\.pathname === "\/api\/health"/);
-  assert.match(worker, /account-sync-auth-db-global-notes-v1/);
+  assert.match(worker, /manual-sync-rate-limit-primary-photo-v1/);
   assert.match(worker, /database: true/);
   assert.match(worker, /pendingMigrations: schema.pendingMigrations/);
   assert.match(worker, /appliedMigrations: schema.appliedMigrations/);
@@ -107,7 +106,7 @@ test("auth and Worker responses expose no-store cache policy and deployed build 
   assert.match(worker, /private, no-store, no-cache/);
   assert.match(worker, /auth_handler_failed/);
   assert.match(worker, /authMissingColumns: authSchema\.missingColumns/);
-  assert.match(worker, /account-sync-auth-db-global-notes-v1/);
+  assert.match(worker, /manual-sync-rate-limit-primary-photo-v1/);
   const apiHeaders = vercel.headers.find((entry: { source: string }) => entry.source === "/api/:path*");
   assert.ok(apiHeaders);
   assert.ok(apiHeaders.headers.some((header: { key: string; value: string }) => header.key === "Cache-Control" && header.value.includes("no-store")));
@@ -122,13 +121,13 @@ test("Worker independently blocks plant and photo writes when the D1 schema is i
   assert.match(source, /diagnosticStage: "sync-schema-guard"/);
   const guardedRoutes = source.match(/const schemaBlock = await requireReadyD1Schema\(request, env\)/g) ?? [];
   assert.equal(guardedRoutes.length, 4, "photo, global-note, plant GET and plant POST routes must all enforce the server-side schema guard");
-  assert.match(source, /account-sync-auth-db-global-notes-v1/);
+  assert.match(source, /manual-sync-rate-limit-primary-photo-v1/);
 });
 
 
 test("manual production Worker deployment requires both D1 schemas to be ready", () => {
   const workflow = readFileSync(".github/workflows/deploy-production-worker.yml", "utf8");
-  assert.match(workflow, /account-sync-auth-db-global-notes-v1/);
+  assert.match(workflow, /manual-sync-rate-limit-primary-photo-v1/);
   assert.match(workflow, /result\.schemaReady !== true \|\| result\.appSchemaReady !== true \|\| result\.authSchemaReady !== true/);
   assert.match(workflow, /one or both D1 schemas or the app migration ledger are incomplete/);
   assert.match(workflow, /result\.migrationLedgerAvailable !== true/);
@@ -199,14 +198,16 @@ test("a populated local garden without an owner marker requires explicit account
   assert.match(sheet, /До подтверждения синхронизация заблокирована/);
 });
 
-test("push and pull callers share the active operation and queued push is awaited", () => {
+test("overlapping sync triggers share one operation and cannot create an unbounded retry loop", () => {
   const source = readFileSync("src/features/garden/hooks/useGardenAutoSync.ts", "utf8");
   assert.ok(source.includes("activeOperationPromiseRef = useRef<Promise<AutoSyncResult> | null>(null)"));
   assert.ok(source.includes("return activeOperationPromiseRef.current"));
   assert.ok(source.includes("activeOperationPromiseRef.current = syncPromise"));
-  assert.ok(source.includes("activeOperationPromiseRef.current = refreshPromise"));
-  assert.ok(source.includes("const queuedPush = await runSync()") || source.includes("finishPullAfterQueuedPush"));
-  assert.ok(source.includes("while (pendingRef.current && canSync)"));
+  assert.ok(source.includes("const maxPassesPerRun = 2"));
+  assert.ok(source.includes("pass < maxPassesPerRun"));
+  assert.ok(source.includes("orchestrator.push-follow-up-deferred"));
+  assert.doesNotMatch(source, /setInterval\\(/);
+  assert.doesNotMatch(source, /addEventListener\\("focus"/);
 });
 
 test("backup import is not reported complete until plants, photo Blobs, and global notes are cloud-confirmed", () => {
