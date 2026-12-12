@@ -3,7 +3,7 @@ import {
 } from "better-auth";
 
 export interface RateLimitBinding {
-  limit(options: { key: string; delta?: number }): Promise<{ success: boolean }>;
+  limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
 export interface AuthEnv {
@@ -30,7 +30,6 @@ export interface AuthEnv {
 export async function enforceUserRateLimit(
   env: AuthEnv & { APP_ENV?: string },
   userId: string,
-  delta = 1,
 ): Promise<Response | null> {
   if (!env.API_RATE_LIMITER) {
     if (env.APP_ENV === "production") {
@@ -51,7 +50,6 @@ export async function enforceUserRateLimit(
   try {
     const result = await env.API_RATE_LIMITER.limit({
       key: userId,
-      delta,
     });
     if (result.success) return null;
     return new Response(JSON.stringify({
