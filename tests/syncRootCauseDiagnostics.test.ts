@@ -206,8 +206,8 @@ test("overlapping sync triggers share one operation and cannot create an unbound
   assert.ok(source.includes("const maxPassesPerRun = 2"));
   assert.ok(source.includes("pass < maxPassesPerRun"));
   assert.ok(source.includes("orchestrator.push-follow-up-deferred"));
-  assert.doesNotMatch(source, /setInterval\\(/);
-  assert.doesNotMatch(source, /addEventListener\\("focus"/);
+  assert.equal(source.includes("setInterval("), false);
+  assert.equal(source.includes('addEventListener("focus"'), false);
 });
 
 test("backup import is not reported complete until plants, photo Blobs, and global notes are cloud-confirmed", () => {
