@@ -504,7 +504,7 @@ export async function handleDeletePhoto(
     );
   }
 
-  const rateLimitResponse = await enforceUserRateLimit(env, user.id, 1);
+  const rateLimitResponse = await enforceUserRateLimit(env, user.id);
   if (rateLimitResponse) return rateLimitResponse;
 
   await deletePhoto(
