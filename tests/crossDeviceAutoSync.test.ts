@@ -75,7 +75,7 @@ test("overlapping sync triggers are coalesced instead of polling", () => {
 
   assert.match(source, /if \(runningRef\.current\)/);
   assert.match(source, /pendingRef\.current = true/);
-  assert.match(source, /while \(pendingRef\.current && canSync\)/);
+  assert.match(source, /pass < maxPassesPerRun/);
 });
 
 test("watering does not bypass the event-driven sync policy", () => {
