@@ -117,7 +117,7 @@ export async function handlePutPhoto(
     );
   }
 
-  const rateLimitResponse = await enforceUserRateLimit(env, user.id, 2);
+  const rateLimitResponse = await enforceUserRateLimit(env, user.id);
   if (rateLimitResponse) return rateLimitResponse;
 
   const plantId =
@@ -406,7 +406,7 @@ export async function handleGetPhoto(
     );
   }
 
-  const rateLimitResponse = await enforceUserRateLimit(env, user.id, 1);
+  const rateLimitResponse = await enforceUserRateLimit(env, user.id);
   if (rateLimitResponse) return rateLimitResponse;
 
   const photo =
