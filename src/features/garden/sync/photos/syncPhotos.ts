@@ -117,9 +117,10 @@ export async function uploadLocalPhotos(
   }
 
   /*
-   * One failed upload must not prevent the remaining photos from being
-   * attempted. We still fail the sync afterwards so the local metadata is
-   * not replaced by a cloud snapshot until every photo has been uploaded.
+   * Ordinary photo failures do not prevent the remaining photos from being
+   * attempted. A 429 is different: stop the batch immediately so the client
+   * does not keep hammering an API that has explicitly rate-limited it.
+   * The sync still fails, so local metadata is never replaced prematurely.
    */
   logGardenSync(errors.length ? "photo.upload-batch.failed" : "photo.upload-batch.completed", {
     attemptedPhotoCount: photos.filter(photo => plants.some(plant => plant.deletedAt === null && getPlantPhotoIds(plant).includes(photo.id) && photo.plantId === plant.id && photo.blob instanceof Blob && photo.blob.size > 0)).length,
