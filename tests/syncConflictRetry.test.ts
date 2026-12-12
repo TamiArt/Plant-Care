@@ -10,8 +10,9 @@ function workerHealthResponse(): Response {
     ok: true,
     database: true,
     schemaReady: true,
+    apiRateLimitConfigured: true,
     missingColumns: [],
-    workerBuild: "account-sync-auth-db-global-notes-v1",
+    workerBuild: "manual-sync-rate-limit-primary-photo-v1",
   });
 }
 
