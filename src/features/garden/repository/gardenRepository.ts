@@ -261,7 +261,13 @@ export async function importGardenBackup(
         await plantStore.put(normalizePlantRecord(plant));
         importedPlantCount += 1;
       }
+      const activeGalleryPhotoIds = new Set(
+        (await plantStore.getAll())
+          .filter(plant => plant.deletedAt === null)
+          .flatMap(plant => getPlantPhotoIds(plant)),
+      );
       for (const photo of photos) {
+        if (!activeGalleryPhotoIds.has(photo.id)) continue;
         // When the archive is incomplete, never overwrite an existing local
         // Blob with an older snapshot that cannot prove photo-store completeness.
         if (!photosComplete && existingPhotoById.has(photo.id)) continue;
@@ -280,7 +286,13 @@ export async function importGardenBackup(
           await plantStore.put(normalizePlantRecord(mergeSyncedPlant(existing, plant)));
         }
       }
+      const activeGalleryPhotoIds = new Set(
+        (await plantStore.getAll())
+          .filter(plant => plant.deletedAt === null)
+          .flatMap(plant => getPlantPhotoIds(plant)),
+      );
       for (const photo of photos) {
+        if (!activeGalleryPhotoIds.has(photo.id)) continue;
         const existing = existingPhotoById.get(photo.id);
         if (!existing) {
           await photoStore.put(photo);
@@ -296,6 +308,23 @@ export async function importGardenBackup(
         if (!existingBlobIsValid || incomingIsNewer) {
           await photoStore.put(photo);
           importedPhotoCount += 1;
+        }
+      }
+    }
+
+    if (photosComplete) {
+      // A complete archive defines the full active gallery photo set.
+      // Remove stale/orphaned Blobs left by earlier imports or local deletions.
+      const restoredPlants = await plantStore.getAll();
+      const referencedPhotoIds = new Set(
+        restoredPlants
+          .filter(plant => plant.deletedAt === null)
+          .flatMap(plant => getPlantPhotoIds(plant)),
+      );
+      const storedPhotos = await photoStore.getAll();
+      for (const photo of storedPhotos) {
+        if (!referencedPhotoIds.has(photo.id)) {
+          await photoStore.delete(photo.id);
         }
       }
     }

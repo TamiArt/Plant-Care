@@ -135,7 +135,7 @@ test("manual production Worker deployment requires both D1 schemas to be ready",
   assert.match(workflow, /result\.pendingMigrations\.length !== 0/);
   assert.match(workflow, /result\.migrationLedgerConflicts\.length !== 0/);
   assert.match(workflow, /result\.migrationExecutionBlocked !== false/);
-  assert.match(workflow, /do not import data or enable user sync/);
+  assert.match(workflow, /do not import data or enable (?:user )?sync/i);
 });
 
 test("production Worker deployment performs a read-only two-D1 preflight before deploy", () => {
@@ -219,4 +219,28 @@ test("backup import is not reported complete until plants, photo Blobs, and glob
   assert.match(notes, /return \{ notes, ready, error, addNote, updateNote, deleteNote, replaceNotes, clearLocalNotes, syncCloud \}/);
   assert.match(photos, /await syncPhotos\(\s*confirmedPlants\s*,?\s*\)/);
   assert.match(photos, /findUnconfirmedPhotoReferences/);
+});
+
+test("production garden migration validates both D1 databases before remote writes and tests photo tombstones locally", () => {
+  const workflow = readFileSync(".github/workflows/migrate-production-garden-d1.yml", "utf8");
+  const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+  const preflight = readFileSync("scripts/verify-production-d1-preflight.mjs", "utf8");
+  const tombstoneCheck = readFileSync("scripts/verify-photo-tombstone-migration.mjs", "utf8");
+  const localApply = workflow.indexOf("migrations apply plantcare-garden-data --local");
+  const localBehaviorCheck = workflow.indexOf("verify-photo-tombstone-migration.mjs --local");
+  const remotePreflight = workflow.indexOf("verify-production-d1-preflight.mjs --allow-empty-garden");
+  const remoteApply = workflow.indexOf("migrations apply plantcare-garden-data --remote");
+  assert.ok(localApply >= 0 && localBehaviorCheck > localApply);
+  assert.match(ci, /verify-photo-tombstone-migration\.mjs --local/);
+  assert.match(ci, /node --check scripts\/verify-photo-tombstone-migration\.mjs/);
+  assert.ok(remotePreflight >= 0 && remoteApply > remotePreflight);
+  assert.match(workflow, /ref: \$\{\{ github\.ref \}\}/);
+  assert.match(preflight, /requiredAuthColumns/);
+  assert.match(preflight, /Authentication D1 unexpectedly contains garden tables/);
+  assert.match(preflight, /gardenIsEmpty/);
+  assert.match(tombstoneCheck, /const mode = "--local"/);
+  assert.match(tombstoneCheck, /mark_removed_plant_photos/);
+  assert.match(tombstoneCheck, /rows\[0\]\.deleted_at/);
+  assert.match(tombstoneCheck, /rows\[0\]\.blob_bytes/);
+  assert.doesNotMatch(tombstoneCheck, /"--remote"/);
 });

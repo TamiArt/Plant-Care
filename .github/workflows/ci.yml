@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 # Do not cancel an in-progress validation run when a newer commit is pushed
-# to the same ref. A running npm ci/check/build must finish and report its
+# to the same ref. A running test/type-check job must finish and report its
 # actual result; newer runs may wait in the pending slot.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Tests and production build
+    name: Tests and static checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -42,13 +42,19 @@ jobs:
 
       - name: Syntax-check the read-only production D1 preflight
         run: node --check scripts/verify-production-d1-preflight.mjs
+      - name: Syntax-check the local photo tombstone integration check
+        run: node --check scripts/verify-photo-tombstone-migration.mjs
 
-      - name: Run tests and build
-        run: npm run check
+      # Keep Vercel builds out of this job. The production Vercel build and
+      # deployment run only in deploy-vercel-after-ci.yml after this workflow
+      # succeeds on main. Local D1 migration verification remains part of CI.
+      - name: Run tests and frontend/Worker type checks
+        run: npm test && npm run check:frontend && npm run check:worker
 
       # The garden schema belongs only in the new app database. Never run the
       # garden migration chain against plantcare-db, which is AUTH_DB.
       - name: Validate complete migration chain against isolated local garden D1
         run: |
           npx wrangler d1 migrations apply plantcare-garden-data --local --config worker/wrangler.toml
+          node scripts/verify-photo-tombstone-migration.mjs --local
           npx wrangler d1 migrations list plantcare-garden-data --local --config worker/wrangler.toml

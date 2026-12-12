@@ -1,3 +1,5 @@
+> **Устаревший исторический план.** Этот документ описывает прежнюю схему с одной базой `plantcare-db` и предложением создать `plantcare-db-v2`. Он не соответствует текущему production-разделению `AUTH_DB = plantcare-db` и `DB = plantcare-garden-data`. Не используйте его команды для production без сверки. Актуальные подтверждённые сведения, этапы и безопасный порядок восстановления находятся в [PRODUCTION_GARDEN_D1_RECOVERY_RUNBOOK.md](./PRODUCTION_GARDEN_D1_RECOVERY_RUNBOOK.md). В частности, не запускайте миграции по старым инструкциям этого файла.
+
 # Parallel D1 recovery and controlled cutover
 
 ## Decision

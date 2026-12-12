@@ -165,4 +165,13 @@ if (unsafe.length) {
   throw new Error(`Garden D1 contains unsafe photo deletion triggers: ${unsafe.join(", ")}`);
 }
 
+const authForeignKeyIssues = execute(authDatabase, "PRAGMA foreign_key_check");
+if (authForeignKeyIssues.length) {
+  throw new Error(`Auth D1 foreign-key check failed: ${JSON.stringify(authForeignKeyIssues)}`);
+}
+const gardenForeignKeyIssues = execute(appDatabase, "PRAGMA foreign_key_check");
+if (gardenForeignKeyIssues.length) {
+  throw new Error(`Garden D1 foreign-key check failed: ${JSON.stringify(gardenForeignKeyIssues)}`);
+}
+
 console.log("Read-only production D1 preflight passed: exact garden migration ledger, required garden/auth tables and columns, safe photo tombstones, and no garden tables in AUTH_DB.");
