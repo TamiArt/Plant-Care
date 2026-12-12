@@ -602,7 +602,7 @@ export async function syncPlantsWithCloud(
       continue;
     }
 
-    const retryableServerFailure = [408, 425, 429, 500, 502, 503, 504].includes(response.status);
+    const retryableServerFailure = [408, 425, 500, 502, 503, 504].includes(response.status);
     if (!retryableServerFailure || attempt === maxAttempts - 1) break;
 
     const delayMs = retryDelaysMs[attempt];
