@@ -53,6 +53,25 @@ test("photo PUT retries a network interruption but stops after the bounded attem
   }
 });
 
+test("photo PUT stops immediately on a rate-limit response", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    return Response.json(
+      { error: "Слишком много запросов" },
+      { status: 429, headers: { "Retry-After": "60" } },
+    );
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(uploadPhotoToCloud(photo, photo.createdAt), /Слишком много запросов/);
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("photo PUT does not retry ownership or validation conflicts", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
