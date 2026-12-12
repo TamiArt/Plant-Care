@@ -227,7 +227,7 @@ export function AppOverlays(props: AppOverlayProps) {
           accountMismatch={accountMismatch}
           accountOwnershipNeedsConfirmation={accountOwnershipNeedsConfirmation}
           onConfirmAccountOwnership={confirmAccountOwnership}
-          syncStatus={garden.syncStatus}
+          syncStatus={globalCareNotes.error && garden.syncStatus !== "syncing" ? "error" : garden.syncStatus}
           syncError={garden.syncError ?? globalCareNotes.error}
           lastSyncedAt={garden.lastSyncedAt}
           onSync={async () => {
