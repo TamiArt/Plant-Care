@@ -46,8 +46,6 @@ export default function App() {
       garden.localChangeVersion,
     syncWithCloud:
       garden.syncWithCloud,
-    refreshFromCloud:
-      garden.refreshFromCloud,
   });
   const globalCareNotes = useGlobalCareNotes(
     auth.user?.id ?? null,
