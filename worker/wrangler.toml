@@ -22,5 +22,5 @@ name = "API_RATE_LIMITER"
 namespace_id = "1318072185"
 
 [ratelimits.simple]
-limit = 120
+limit = 300
 period = 60
