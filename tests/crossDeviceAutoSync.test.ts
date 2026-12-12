@@ -54,6 +54,7 @@ test("manual settings sync includes garden and account-scoped global notes", () 
   assert.match(source, /syncNow\(\)/);
   assert.match(source, /globalCareNotes\.syncCloud\(\)/);
   assert.match(source, /Promise\.all\(/);
+  assert.match(source, /syncStatus=\{globalCareNotes\.error && garden\.syncStatus !== "syncing" \? "error" : garden\.syncStatus\}/);
 });
 
 test("local garden ownership is verified before syncing to an account", () => {
