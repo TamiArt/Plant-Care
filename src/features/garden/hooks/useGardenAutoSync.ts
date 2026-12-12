@@ -64,7 +64,6 @@ export function useGardenAutoSync({
   const initializedUserRef = useRef<string | null>(null);
   const verifiedAccountOwnerUserRef = useRef<string | null>(null);
   const initialSyncStartedForUserRef = useRef<string | null>(null);
-  const lastRefreshAttemptAtRef = useRef(0);
   const [readyUserId, setReadyUserId] = useState<string | null>(null);
   const [accountMismatch, setAccountMismatch] = useState(false);
   const [accountOwnershipNeedsConfirmation, setAccountOwnershipNeedsConfirmation] = useState(false);
@@ -130,8 +129,11 @@ export function useGardenAutoSync({
     logGardenSync("orchestrator.push.started", { trigger: "initial-or-local-change-or-manual" });
     const syncPromise = (async (): Promise<AutoSyncResult> => {
       let result: AutoSyncResult = { ok: true };
+      let pass = 0;
+      const maxPassesPerRun = 2;
       do {
         pendingRef.current = false;
+        pass += 1;
         result = await syncWithCloud();
         needsPushRef.current = !result.ok;
 
@@ -146,7 +148,18 @@ export function useGardenAutoSync({
             // Sync itself succeeded; metadata is only a local convenience.
           }
         }
-      } while (pendingRef.current && canSync);
+
+        // A burst of local updates may request one follow-up pass, but must
+        // never keep a sync loop alive indefinitely.
+      } while (pendingRef.current && canSync && pass < maxPassesPerRun);
+
+      if (pendingRef.current) {
+        pendingRef.current = false;
+        logGardenSync("orchestrator.push-follow-up-deferred", {
+          reason: "bounded-pass-limit",
+          maxPasses: maxPassesPerRun,
+        }, "warn");
+      }
 
       logGardenSync(result.ok ? "orchestrator.push.completed" : "orchestrator.push.failed", {
         durationMs: Date.now() - startedAt,
@@ -421,69 +434,6 @@ export function useGardenAutoSync({
     initialSyncReady,
     readyUserId,
     localChangeVersion,
-    runSync,
-    userId,
-  ]);
-
-  useEffect(() => {
-    if (!canSync || !userId || !initialSyncReady || readyUserId !== userId) {
-      return;
-    }
-
-    const refreshIfDue = (retryPendingPush = false) => {
-      if (document.visibilityState !== "visible") {
-        logGardenSync("orchestrator.pull-skipped", { reason: "document-hidden" });
-        return;
-      }
-
-      const now = Date.now();
-      if (now - lastRefreshAttemptAtRef.current < 15_000) {
-        return;
-      }
-
-      lastRefreshAttemptAtRef.current = now;
-      if (needsPushRef.current) {
-        logGardenSync("orchestrator.pull-skipped", { reason: "pending-local-push", retryPendingPush });
-        if (retryPendingPush) void runSync();
-        return;
-      }
-      void runRefresh();
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        refreshIfDue(true);
-      }
-    };
-
-    const handleOnline = () => {
-      // Flush local changes that could not be uploaded while offline.
-      void runSync();
-    };
-
-    const handleFocus = () => refreshIfDue(true);
-
-    window.addEventListener("focus", handleFocus);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    window.addEventListener("online", handleOnline);
-
-    logGardenSync("orchestrator.listeners-attached", {
-      intervalMs: 60_000,
-      triggers: "focus,visibilitychange,online,interval",
-    });
-    const intervalId = window.setInterval(refreshIfDue, 60_000);
-
-    return () => {
-      window.removeEventListener("focus", handleFocus);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      window.removeEventListener("online", handleOnline);
-      window.clearInterval(intervalId);
-    };
-  }, [
-    canSync,
-    initialSyncReady,
-    readyUserId,
-    runRefresh,
     runSync,
     userId,
   ]);
