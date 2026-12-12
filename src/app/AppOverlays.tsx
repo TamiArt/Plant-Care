@@ -228,7 +228,7 @@ export function AppOverlays(props: AppOverlayProps) {
           accountOwnershipNeedsConfirmation={accountOwnershipNeedsConfirmation}
           onConfirmAccountOwnership={confirmAccountOwnership}
           syncStatus={garden.syncStatus}
-          syncError={garden.syncError}
+          syncError={garden.syncError ?? globalCareNotes.error}
           lastSyncedAt={garden.lastSyncedAt}
           onSync={async () => {
             const [gardenResult, notesSynced] = await Promise.all([
