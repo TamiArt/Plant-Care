@@ -7,7 +7,7 @@ import {
 import type { PlantImageSource } from "../../../shared/components/PlantImage";
 import { isMistingEnabled } from "../model/carePreferences";
 import { isMistedToday } from "../model/misting";
-import { getPlantPhotoIds, getPrimaryPlantPhotoId } from "../model/photos";
+import { getPrimaryPlantPhotoId, getSharedGalleryPhotoIds } from "../model/photos";
 import { getWateringStatus } from "../model/watering";
 import type { PlantDisplay, UserPlant } from "../types";
 import { PlantPhotoGallery } from "./PlantPhotoGallery";
@@ -56,7 +56,7 @@ export function PlantCard({
         className="flex w-full items-stretch text-left"
       >
         <PlantPhotoGallery
-          photoIds={primaryPhotoId ? [primaryPhotoId] : []}
+          photoIds={getSharedGalleryPhotoIds(plant)}
           primaryPhotoId={primaryPhotoId}
           catalogPlant={catalogPlant}
           enableViewer={false}
