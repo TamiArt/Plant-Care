@@ -121,3 +121,27 @@ test("retries a network interruption during plant sync", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("does not automatically retry a rate-limit response", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+
+  globalThis.fetch = (async input => {
+    if (input === "/api/health") return workerHealthResponse();
+    calls += 1;
+    return Response.json(
+      { error: "Слишком много запросов. Подождите минуту и повторите попытку." },
+      { status: 429, headers: { "Retry-After": "60" } },
+    );
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      syncPlantsWithCloud([]),
+      /Слишком много запросов/,
+    );
+    assert.equal(calls, 1, "429 must stop this sync attempt without an automatic retry");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
