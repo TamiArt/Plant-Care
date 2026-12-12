@@ -36,7 +36,7 @@ test("settings retain an explicit manual sync action", () => {
   assert.match(app, /syncNow=\{syncNow\}/);
   assert.match(card, /onClick=\{onSync\}/);
   assert.match(card, /Синхронизировать/);
-  assert.match(card, /после изменений и по кнопке синхронизации/);
+  assert.match(card, /изменения с другого устройства загрузятся при следующем открытии приложения/);
 });
 
 test("global care notes do not sync again on focus or network reconnect", () => {
