@@ -55,6 +55,7 @@ export function useGardenAutoSync({
   const runningRef = useRef(false);
   // Share one active sync promise so concurrent UI events cannot start parallel writes.
   const activeOperationPromiseRef = useRef<Promise<AutoSyncResult> | null>(null);
+  const localChangeSyncTimeoutRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
   const pendingRef = useRef(false);
   const initializedUserRef = useRef<string | null>(null);
   const verifiedAccountOwnerUserRef = useRef<string | null>(null);
@@ -105,6 +106,11 @@ export function useGardenAutoSync({
         reason: !userId ? "no-authenticated-user" : authLoading ? "auth-loading" : gardenLoading ? "garden-loading" : accountMismatch ? "account-owner-mismatch" : "account-owner-not-verified",
       }, "warn");
       return { ok: false, error: "Синхронизация пока недоступна." };
+    }
+
+    if (localChangeSyncTimeoutRef.current !== null) {
+      window.clearTimeout(localChangeSyncTimeoutRef.current);
+      localChangeSyncTimeoutRef.current = null;
     }
 
     if (runningRef.current) {
@@ -366,7 +372,22 @@ export function useGardenAutoSync({
     }
 
     previousChangeVersionRef.current = localChangeVersion;
-    void runSync();
+
+    // Coalesce rapid edits and prevent a faulty mutation loop from issuing
+    // an API request for every local write. Initial and manual sync bypass
+    // this debounce; a quiet second starts one sync for the whole edit burst.
+    const timeoutId = window.setTimeout(() => {
+      localChangeSyncTimeoutRef.current = null;
+      void runSync();
+    }, 1_000);
+    localChangeSyncTimeoutRef.current = timeoutId;
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      if (localChangeSyncTimeoutRef.current === timeoutId) {
+        localChangeSyncTimeoutRef.current = null;
+      }
+    };
   }, [
     canSync,
     initialSyncReady,
