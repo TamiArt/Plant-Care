@@ -22,7 +22,7 @@ export interface Env extends AuthEnv {
 }
 
 // Bump this marker when a production Worker change needs runtime verification.
-const WORKER_BUILD = "account-sync-auth-db-global-notes-v1";
+const WORKER_BUILD = "manual-sync-rate-limit-primary-photo-v1";
 
 function json(
   data: unknown,
@@ -290,7 +290,8 @@ export default {
           migrationLedgerConflicts: schema.migrationLedgerConflicts,
           migrationExecutionBlocked: schema.migrationExecutionBlocked,
           workerBuild: WORKER_BUILD,
-          capabilities: ["sync-plants-get", "sync-plants-post", "sync-global-notes-get", "sync-global-notes-post", "photo-diagnostics", "photo-binary"],
+          capabilities: ["sync-plants-get", "sync-plants-post", "sync-global-notes-get", "sync-global-notes-post", "photo-diagnostics", "photo-binary", "api-rate-limit"],
+          apiRateLimitConfigured: Boolean(env.API_RATE_LIMITER),
           timestamp: new Date().toISOString(),
         }, { headers: { "Cache-Control": "no-store" } }), request);
       } catch (error) {

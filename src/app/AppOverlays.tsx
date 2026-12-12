@@ -227,10 +227,21 @@ export function AppOverlays(props: AppOverlayProps) {
           accountMismatch={accountMismatch}
           accountOwnershipNeedsConfirmation={accountOwnershipNeedsConfirmation}
           onConfirmAccountOwnership={confirmAccountOwnership}
-          syncStatus={garden.syncStatus}
-          syncError={garden.syncError}
+          syncStatus={globalCareNotes.error && garden.syncStatus !== "syncing" ? "error" : garden.syncStatus}
+          syncError={garden.syncError ?? globalCareNotes.error}
           lastSyncedAt={garden.lastSyncedAt}
-          onSync={() => { void syncNow(); }}
+          onSync={async () => {
+            const [gardenResult, notesSynced] = await Promise.all([
+              syncNow(),
+              globalCareNotes.syncCloud(),
+            ]);
+            return gardenResult.ok && notesSynced
+              ? gardenResult
+              : {
+                  ok: false,
+                  error: gardenResult.error ?? globalCareNotes.error ?? "Не удалось синхронизировать все данные.",
+                };
+          }}
           onOpenAuth={() => {
             setAuthNotice(null);
             setDataSheetOpen(false);

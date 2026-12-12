@@ -2,6 +2,10 @@ import {
   betterAuth,
 } from "better-auth";
 
+export interface RateLimitBinding {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
 export interface AuthEnv {
   /** Application data database. */
   DB: D1Database;
@@ -14,6 +18,65 @@ export interface AuthEnv {
 
   APP_ORIGIN:
     string;
+
+  /** Cloudflare per-user API abuse protection. */
+  API_RATE_LIMITER?: RateLimitBinding;
+}
+
+/**
+ * Returns a response when a request must be stopped. Production fails closed
+ * if the binding is missing or unavailable; local development remains usable.
+ */
+export async function enforceUserRateLimit(
+  env: AuthEnv & { APP_ENV?: string },
+  userId: string,
+): Promise<Response | null> {
+  if (!env.API_RATE_LIMITER) {
+    if (env.APP_ENV === "production") {
+      return new Response(JSON.stringify({
+        error: "Защита частоты запросов не настроена. Операция остановлена.",
+        code: "rate_limit_unavailable",
+      }), {
+        status: 503,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "private, no-store",
+        },
+      });
+    }
+    return null;
+  }
+
+  try {
+    const result = await env.API_RATE_LIMITER.limit({
+      key: userId,
+    });
+    if (result.success) return null;
+    return new Response(JSON.stringify({
+      error: "Слишком много запросов. Подождите минуту и повторите попытку.",
+      code: "rate_limit_exceeded",
+      retryAfterSeconds: 60,
+    }), {
+      status: 429,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "private, no-store",
+        "Retry-After": "60",
+      },
+    });
+  } catch {
+    if (env.APP_ENV !== "production") return null;
+    return new Response(JSON.stringify({
+      error: "Не удалось проверить частоту запросов. Операция остановлена.",
+      code: "rate_limit_check_failed",
+    }), {
+      status: 503,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "private, no-store",
+      },
+    });
+  }
 }
 
 export function getAuthDatabase(env: Pick<AuthEnv, "DB" | "AUTH_DB">): D1Database {

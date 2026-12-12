@@ -51,6 +51,14 @@ export function getPrimaryPlantPhotoId(
   return ids[0] ?? null;
 }
 
+/** Returns the single image used by compact plant-list cards. */
+export function getSharedGalleryPhotoIds(
+  plant: PlantPhotoFields,
+): string[] {
+  const primaryPhotoId = getPrimaryPlantPhotoId(plant);
+  return primaryPhotoId ? [primaryPhotoId] : [];
+}
+
 // Backward-compatible alias for existing callers.
 export function getLatestPlantPhotoId(
   plant: PlantPhotoFields,

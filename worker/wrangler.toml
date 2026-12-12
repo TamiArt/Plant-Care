@@ -16,3 +16,11 @@ database_id = "55937f6a-40ff-4cc9-bb5d-1ae53031e289"
 binding = "DB"
 database_name = "plantcare-garden-data"
 database_id = "4b4c5813-7736-4924-98fa-965912eb6319"
+
+[[ratelimits]]
+name = "API_RATE_LIMITER"
+namespace_id = "1318072185"
+
+[ratelimits.simple]
+limit = 300
+period = 60

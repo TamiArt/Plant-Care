@@ -12,7 +12,6 @@ import {
   getMetaValue,
   setMetaValue,
 } from "../repository/gardenRepository";
-import { finishPullAfterQueuedPush } from "./finishPullAfterQueuedPush";
 
 export interface AutoSyncResult {
   ok: boolean;
@@ -26,7 +25,6 @@ export interface UseGardenAutoSyncOptions {
   gardenLoading: boolean;
   localChangeVersion: number;
   syncWithCloud: () => Promise<AutoSyncResult>;
-  refreshFromCloud: () => Promise<AutoSyncResult>;
 }
 
 const ACCOUNT_OWNER_META_KEY = "garden:accountOwnerUserId";
@@ -38,7 +36,7 @@ function lastSyncMetaKey(userId: string): string {
 /**
  * Event-driven sync policy:
  * - perform one cloud reconciliation after the authenticated local garden is ready;
- * - refresh remote changes on focus/visibility and periodically while visible;
+ * - refresh the cloud snapshot only during initial reconciliation or an explicit sync;
  * - synchronize after a successful local garden mutation;
  * - keep manual sync available through syncNow;
  * - if a new local mutation happens during an active sync, queue one pass;
@@ -53,18 +51,15 @@ export function useGardenAutoSync({
   gardenLoading,
   localChangeVersion,
   syncWithCloud,
-  refreshFromCloud,
 }: UseGardenAutoSyncOptions) {
   const runningRef = useRef(false);
-  // Shared promise for either an active push or pull. Callers must await the
-  // actual operation and any push queued while a pull was in progress.
+  // Share one active sync promise so concurrent UI events cannot start parallel writes.
   const activeOperationPromiseRef = useRef<Promise<AutoSyncResult> | null>(null);
+  const localChangeSyncTimeoutRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
   const pendingRef = useRef(false);
-  const needsPushRef = useRef(false);
   const initializedUserRef = useRef<string | null>(null);
   const verifiedAccountOwnerUserRef = useRef<string | null>(null);
   const initialSyncStartedForUserRef = useRef<string | null>(null);
-  const lastRefreshAttemptAtRef = useRef(0);
   const [readyUserId, setReadyUserId] = useState<string | null>(null);
   const [accountMismatch, setAccountMismatch] = useState(false);
   const [accountOwnershipNeedsConfirmation, setAccountOwnershipNeedsConfirmation] = useState(false);
@@ -113,9 +108,13 @@ export function useGardenAutoSync({
       return { ok: false, error: "Синхронизация пока недоступна." };
     }
 
+    if (localChangeSyncTimeoutRef.current !== null) {
+      window.clearTimeout(localChangeSyncTimeoutRef.current);
+      localChangeSyncTimeoutRef.current = null;
+    }
+
     if (runningRef.current) {
       pendingRef.current = true;
-      needsPushRef.current = true;
       logGardenSync("orchestrator.push-queued", { reason: "another-sync-is-running" });
       // A caller waiting for import confirmation must await the active pass,
       // including the queued follow-up, rather than receiving a false success.
@@ -127,13 +126,24 @@ export function useGardenAutoSync({
 
     runningRef.current = true;
     const startedAt = Date.now();
-    logGardenSync("orchestrator.push.started", { trigger: "initial-or-local-change-or-manual" });
+    logGardenSync("orchestrator.push.started", { trigger: "app-open-or-local-change-or-manual" });
     const syncPromise = (async (): Promise<AutoSyncResult> => {
       let result: AutoSyncResult = { ok: true };
+      let pass = 0;
+      const maxPassesPerRun = 2;
       do {
         pendingRef.current = false;
-        result = await syncWithCloud();
-        needsPushRef.current = !result.ok;
+        pass += 1;
+        try {
+          result = await syncWithCloud();
+        } catch (error) {
+          result = {
+            ok: false,
+            error: error instanceof Error
+              ? error.message
+              : "Не удалось выполнить синхронизацию.",
+          };
+        }
 
         if (result.syncedAt) {
           setLastSyncedAt(result.syncedAt);
@@ -146,7 +156,18 @@ export function useGardenAutoSync({
             // Sync itself succeeded; metadata is only a local convenience.
           }
         }
-      } while (pendingRef.current && canSync);
+
+        // A burst of local updates may request one follow-up pass, but must
+        // never keep a sync loop alive indefinitely.
+      } while (result.ok && pendingRef.current && canSync && pass < maxPassesPerRun);
+
+      if (pendingRef.current) {
+        pendingRef.current = false;
+        logGardenSync("orchestrator.push-follow-up-deferred", {
+          reason: "bounded-pass-limit",
+          maxPasses: maxPassesPerRun,
+        }, "warn");
+      }
 
       logGardenSync(result.ok ? "orchestrator.push.completed" : "orchestrator.push.failed", {
         durationMs: Date.now() - startedAt,
@@ -175,68 +196,6 @@ export function useGardenAutoSync({
     userId,
   ]);
 
-  const runRefresh = useCallback(async (): Promise<AutoSyncResult> => {
-    if (!canSync || !userId) {
-      logGardenSync("orchestrator.pull-blocked", {
-        authenticated: Boolean(userId),
-        authLoading,
-        gardenLoading,
-        accountMismatch,
-        readyUser: Boolean(readyUserId),
-        reason: !userId ? "no-authenticated-user" : authLoading ? "auth-loading" : gardenLoading ? "garden-loading" : accountMismatch ? "account-owner-mismatch" : "account-owner-not-verified",
-      }, "warn");
-      return { ok: false, error: "Синхронизация пока недоступна." };
-    }
-
-    // A full push already includes a fresh server snapshot. If any operation
-    // is active, share its promise instead of reporting a premature failure.
-    if (runningRef.current) {
-      logGardenSync("orchestrator.pull-joined-active-operation");
-      return activeOperationPromiseRef.current ?? {
-        ok: false,
-        error: "Синхронизация уже выполняется; результат пока недоступен.",
-      };
-    }
-
-    runningRef.current = true;
-    const startedAt = Date.now();
-    logGardenSync("orchestrator.pull.started", { trigger: "focus-visibility-or-periodic" });
-    const refreshPromise = (async (): Promise<AutoSyncResult> => {
-      let result: AutoSyncResult = { ok: false, error: "Не удалось обновить сад из облака." };
-      try {
-        result = await refreshFromCloud();
-        logGardenSync(result.ok ? "orchestrator.pull.completed" : "orchestrator.pull.failed", {
-          durationMs: Date.now() - startedAt,
-          syncedAt: result.syncedAt ?? null,
-          error: result.error ?? null,
-        }, result.ok ? "info" : "error");
-        if (result.syncedAt) {
-          setLastSyncedAt(result.syncedAt);
-          try {
-            await setMetaValue(lastSyncMetaKey(userId), result.syncedAt);
-          } catch {
-            // The server refresh succeeded; local timestamp is only a hint.
-          }
-        }
-      } finally {
-        runningRef.current = false;
-        activeOperationPromiseRef.current = null;
-      }
-
-      // A local mutation/import may have arrived during the pull. Do not let
-      // the waiting caller resolve until the queued push is acknowledged.
-      const shouldFlushQueuedPush = pendingRef.current && canSync;
-      if (shouldFlushQueuedPush) pendingRef.current = false;
-      return await finishPullAfterQueuedPush(
-        result,
-        shouldFlushQueuedPush,
-        runSync,
-      );
-    })();
-    activeOperationPromiseRef.current = refreshPromise;
-    return refreshPromise;
-  }, [accountMismatch, authLoading, canSync, gardenLoading, readyUserId, refreshFromCloud, runSync, userId]);
-
   useEffect(() => {
     if (authLoading || gardenLoading) {
       logGardenSync("orchestrator.initialization-waiting", { authLoading, gardenLoading });
@@ -250,7 +209,6 @@ export function useGardenAutoSync({
       initializedUserRef.current = null;
       verifiedAccountOwnerUserRef.current = null;
       initialSyncStartedForUserRef.current = null;
-      needsPushRef.current = false;
       setAccountMismatch(false);
       setAccountOwnershipNeedsConfirmation(false);
       setReadyUserId(null);
@@ -273,7 +231,6 @@ export function useGardenAutoSync({
     setReadyUserId(null);
     setAccountMismatch(false);
     setAccountOwnershipNeedsConfirmation(false);
-    needsPushRef.current = false;
     initializedUserRef.current = userId;
     verifiedAccountOwnerUserRef.current = null;
     logGardenSync("account.ownership-check.started", { ownerMarkerKeyAvailable: true });
@@ -415,75 +372,27 @@ export function useGardenAutoSync({
     }
 
     previousChangeVersionRef.current = localChangeVersion;
-    void runSync();
+
+    // Coalesce rapid edits and prevent a faulty mutation loop from issuing
+    // an API request for every local write. Initial and manual sync bypass
+    // this debounce; a quiet second starts one sync for the whole edit burst.
+    const timeoutId = window.setTimeout(() => {
+      localChangeSyncTimeoutRef.current = null;
+      void runSync();
+    }, 1_000);
+    localChangeSyncTimeoutRef.current = timeoutId;
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      if (localChangeSyncTimeoutRef.current === timeoutId) {
+        localChangeSyncTimeoutRef.current = null;
+      }
+    };
   }, [
     canSync,
     initialSyncReady,
     readyUserId,
     localChangeVersion,
-    runSync,
-    userId,
-  ]);
-
-  useEffect(() => {
-    if (!canSync || !userId || !initialSyncReady || readyUserId !== userId) {
-      return;
-    }
-
-    const refreshIfDue = (retryPendingPush = false) => {
-      if (document.visibilityState !== "visible") {
-        logGardenSync("orchestrator.pull-skipped", { reason: "document-hidden" });
-        return;
-      }
-
-      const now = Date.now();
-      if (now - lastRefreshAttemptAtRef.current < 15_000) {
-        return;
-      }
-
-      lastRefreshAttemptAtRef.current = now;
-      if (needsPushRef.current) {
-        logGardenSync("orchestrator.pull-skipped", { reason: "pending-local-push", retryPendingPush });
-        if (retryPendingPush) void runSync();
-        return;
-      }
-      void runRefresh();
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        refreshIfDue(true);
-      }
-    };
-
-    const handleOnline = () => {
-      // Flush local changes that could not be uploaded while offline.
-      void runSync();
-    };
-
-    const handleFocus = () => refreshIfDue(true);
-
-    window.addEventListener("focus", handleFocus);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    window.addEventListener("online", handleOnline);
-
-    logGardenSync("orchestrator.listeners-attached", {
-      intervalMs: 60_000,
-      triggers: "focus,visibilitychange,online,interval",
-    });
-    const intervalId = window.setInterval(refreshIfDue, 60_000);
-
-    return () => {
-      window.removeEventListener("focus", handleFocus);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      window.removeEventListener("online", handleOnline);
-      window.clearInterval(intervalId);
-    };
-  }, [
-    canSync,
-    initialSyncReady,
-    readyUserId,
-    runRefresh,
     runSync,
     userId,
   ]);
@@ -532,7 +441,6 @@ export function useGardenAutoSync({
 
   return {
     syncNow: runSync,
-    refreshNow: runRefresh,
     initialSyncReady,
     lastSyncedAt,
     accountMismatch,
