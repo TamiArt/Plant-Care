@@ -112,7 +112,7 @@ export async function handleGetPlants(
     );
   }
 
-  const rateLimitResponse = await enforceUserRateLimit(env, user.id, 1);
+  const rateLimitResponse = await enforceUserRateLimit(env, user.id);
   if (rateLimitResponse) return rateLimitResponse;
 
   await ensureAppUser(
@@ -154,7 +154,7 @@ export async function handleSyncPlants(
     );
   }
 
-  const rateLimitResponse = await enforceUserRateLimit(env, user.id, 5);
+  const rateLimitResponse = await enforceUserRateLimit(env, user.id);
   if (rateLimitResponse) return rateLimitResponse;
 
   let body: SyncRequestBody;
