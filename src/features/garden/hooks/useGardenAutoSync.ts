@@ -153,7 +153,7 @@ export function useGardenAutoSync({
 
         // A burst of local updates may request one follow-up pass, but must
         // never keep a sync loop alive indefinitely.
-      } while (pendingRef.current && canSync && pass < maxPassesPerRun);
+      } while (result.ok && pendingRef.current && canSync && pass < maxPassesPerRun);
 
       if (pendingRef.current) {
         pendingRef.current = false;
