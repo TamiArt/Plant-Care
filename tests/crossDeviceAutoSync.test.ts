@@ -40,6 +40,23 @@ test("settings retain an explicit manual sync action", () => {
   assert.match(card, /после изменений и по кнопке синхронизации/);
 });
 
+test("global care notes do not sync again on focus or network reconnect", () => {
+  const source = readFileSync("src/app/components/GlobalNotesScreen.tsx", "utf8");
+
+  assert.doesNotMatch(source, /addEventListener\("focus"/);
+  assert.doesNotMatch(source, /addEventListener\("online"/);
+  assert.match(source, /requestCloudNotes\("POST", normalized\)/);
+  assert.match(source, /requestCloudNotes\("GET"\)/);
+});
+
+test("manual settings sync includes garden and account-scoped global notes", () => {
+  const source = readFileSync("src/app/AppOverlays.tsx", "utf8");
+
+  assert.match(source, /syncNow\(\)/);
+  assert.match(source, /globalCareNotes\.syncCloud\(\)/);
+  assert.match(source, /Promise\.all\(/);
+});
+
 test("local garden ownership is verified before syncing to an account", () => {
   const source = readFileSync(
     "src/features/garden/hooks/useGardenAutoSync.ts",
