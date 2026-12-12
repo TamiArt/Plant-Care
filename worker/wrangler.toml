@@ -19,7 +19,7 @@ database_id = "4b4c5813-7736-4924-98fa-965912eb6319"
 
 [[ratelimits]]
 name = "API_RATE_LIMITER"
-namespace_id = "1002"
+namespace_id = "1318072185"
 
 [ratelimits.simple]
 limit = 120
