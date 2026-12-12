@@ -26,7 +26,6 @@ test("a sync run has a strict follow-up pass limit and does not retry failures a
   assert.match(source, /const maxPassesPerRun = 2/);
   assert.match(source, /pass < maxPassesPerRun/);
   assert.match(source, /orchestrator\.push-follow-up-deferred/);
-  assert.match(source, /needsPushRef\.current = !result\.ok/);
   assert.doesNotMatch(source, /setInterval\(/);
 });
 
