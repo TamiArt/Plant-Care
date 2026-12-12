@@ -19,6 +19,7 @@ import {
 
 import {
   downloadPhotoFromCloud,
+  PhotoRateLimitError,
   uploadPhotoToCloud,
 } from "./photoSyncApi";
 
@@ -111,6 +112,7 @@ export async function uploadLocalPhotos(
         error: error instanceof Error ? error.message : "unknown",
       }, "error");
       errors.push(error instanceof Error ? error : new Error("Не удалось синхронизировать фотографию."));
+      if (error instanceof PhotoRateLimitError) break;
     }
   }
 
@@ -143,16 +145,19 @@ export async function downloadMissingPhotos(
   const errors: Error[] = [];
   let missingRemotePhotoCount = 0;
   let downloadedPhotoCount = 0;
+  let rateLimitReached = false;
   logGardenSync("photo.download-batch.started", {
     activePlantCount: plants.filter(plant => plant.deletedAt === null).length,
   });
 
   for (const plant of plants) {
+    if (rateLimitReached) break;
     if (plant.deletedAt !== null) {
       continue;
     }
 
     for (const photoId of getPlantPhotoIds(plant)) {
+      if (rateLimitReached) break;
       const existing =
         await getPlantPhoto(photoId);
 
@@ -202,6 +207,7 @@ export async function downloadMissingPhotos(
         if (error instanceof Error && error.message.includes("отсутствует в облаке")) {
           missingRemotePhotoCount += 1;
         }
+        if (error instanceof PhotoRateLimitError) rateLimitReached = true;
         errors.push(
           error instanceof Error
             ? error
