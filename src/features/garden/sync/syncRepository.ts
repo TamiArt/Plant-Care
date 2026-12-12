@@ -42,12 +42,13 @@ async function probeWorkerRuntime(force = false): Promise<void> {
       const record = isRecord(data) ? data : {};
       const workerBuild = typeof record.workerBuild === "string" ? record.workerBuild : null;
       // Sync is allowed only against the exact Worker build that includes
-      // partial-schema photo diagnostics and the matching fail-closed guards.
+      // partial-schema photo diagnostics, sync policy and API rate limiter.
       const expectedBuild = "manual-sync-rate-limit-primary-photo-v1";
       const supportedBuilds = [expectedBuild];
       const buildMatches = typeof workerBuild === "string" && supportedBuilds.includes(workerBuild);
       const schemaReady = record.schemaReady === true;
       const authSchemaReady = record.authSchemaReady === true;
+      const apiRateLimitConfigured = record.apiRateLimitConfigured === true;
       const authMissingTables = Array.isArray(record.authMissingTables)
         ? record.authMissingTables.filter((item): item is string => typeof item === "string")
         : [];
@@ -93,7 +94,8 @@ async function probeWorkerRuntime(force = false): Promise<void> {
         record.ok === true &&
         record.database === true &&
         buildMatches &&
-        schemaReady;
+        schemaReady &&
+        apiRateLimitConfigured;
 
       logGardenSync("worker.runtime-probe", {
         httpStatus: response.status,
@@ -101,6 +103,7 @@ async function probeWorkerRuntime(force = false): Promise<void> {
         databaseAvailable: record.database === true,
         schemaReady,
         authSchemaReady,
+        apiRateLimitConfigured,
         authMissingTables: authMissingTables.join(",") || null,
         missingTableCount: missingTables.length,
         missingTables: missingTables.join(",") || null,
@@ -140,7 +143,9 @@ async function probeWorkerRuntime(force = false): Promise<void> {
               ? "worker-build-mismatch"
               : !schemaReady
                 ? "database-schema-incomplete"
-                : "health-check-failed";
+                : !apiRateLimitConfigured
+                  ? "api-rate-limit-unavailable"
+                  : "health-check-failed";
         logGardenSync("worker.runtime-version-mismatch", {
           reason,
           httpStatus: response.status,
