@@ -56,7 +56,6 @@ export function useGardenAutoSync({
   // Share one active sync promise so concurrent UI events cannot start parallel writes.
   const activeOperationPromiseRef = useRef<Promise<AutoSyncResult> | null>(null);
   const pendingRef = useRef(false);
-  const needsPushRef = useRef(false);
   const initializedUserRef = useRef<string | null>(null);
   const verifiedAccountOwnerUserRef = useRef<string | null>(null);
   const initialSyncStartedForUserRef = useRef<string | null>(null);
@@ -110,7 +109,6 @@ export function useGardenAutoSync({
 
     if (runningRef.current) {
       pendingRef.current = true;
-      needsPushRef.current = true;
       logGardenSync("orchestrator.push-queued", { reason: "another-sync-is-running" });
       // A caller waiting for import confirmation must await the active pass,
       // including the queued follow-up, rather than receiving a false success.
@@ -140,7 +138,6 @@ export function useGardenAutoSync({
               : "Не удалось выполнить синхронизацию.",
           };
         }
-        needsPushRef.current = !result.ok;
 
         if (result.syncedAt) {
           setLastSyncedAt(result.syncedAt);
@@ -206,7 +203,6 @@ export function useGardenAutoSync({
       initializedUserRef.current = null;
       verifiedAccountOwnerUserRef.current = null;
       initialSyncStartedForUserRef.current = null;
-      needsPushRef.current = false;
       setAccountMismatch(false);
       setAccountOwnershipNeedsConfirmation(false);
       setReadyUserId(null);
