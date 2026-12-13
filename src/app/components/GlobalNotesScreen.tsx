@@ -176,17 +176,6 @@ export function useGlobalCareNotes(
     return () => { active = false; };
   }, [accountReady, accountMismatch, accountOwnershipNeedsConfirmation, contextKey, localOnlyRead, storageKey, userId]);
 
-  useEffect(() => {
-    if (!userId || !accountReady || accountMismatch) return;
-    const retry = () => { void syncCloud(); };
-    window.addEventListener("online", retry);
-    window.addEventListener("focus", retry);
-    return () => {
-      window.removeEventListener("online", retry);
-      window.removeEventListener("focus", retry);
-    };
-  }, [accountMismatch, accountReady, syncCloud, userId]);
-
   const commit = useCallback(async (next: GlobalCareNote[]) => {
     if (!ready) {
       setError("Общие заметки ещё загружаются. Изменение не сохранено, чтобы не перезаписать существующие записи.");

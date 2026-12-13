@@ -1,4 +1,4 @@
-import { createAuth, type AuthEnv } from "./auth";
+import { createAuth, enforceUserRateLimit, type AuthEnv } from "./auth";
 
 export interface GlobalNotesEnv extends AuthEnv {
   APP_ENV: string;
@@ -87,6 +87,8 @@ async function readNotes(env: GlobalNotesEnv, userId: string): Promise<GlobalCar
 export async function handleGetGlobalNotes(request: Request, env: GlobalNotesEnv): Promise<Response> {
   const user = await getUser(request, env);
   if (!user) return json({ error: "Unauthorized" }, { status: 401 });
+  const rateLimitResponse = await enforceUserRateLimit(env, user.id);
+  if (rateLimitResponse) return rateLimitResponse;
   await ensureAppUser(env, user);
   return json({ notes: await readNotes(env, user.id), syncedAt: new Date().toISOString() }, {
     headers: { "Cache-Control": "private, no-store" },
@@ -96,6 +98,8 @@ export async function handleGetGlobalNotes(request: Request, env: GlobalNotesEnv
 export async function handleSyncGlobalNotes(request: Request, env: GlobalNotesEnv): Promise<Response> {
   const user = await getUser(request, env);
   if (!user) return json({ error: "Unauthorized" }, { status: 401 });
+  const rateLimitResponse = await enforceUserRateLimit(env, user.id);
+  if (rateLimitResponse) return rateLimitResponse;
 
   let body: { notes?: unknown };
   try {

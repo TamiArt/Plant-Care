@@ -136,7 +136,7 @@ jobs:
                 console.error("Health endpoint returned invalid JSON");
                 process.exit(1);
               }
-              if (result.ok !== true || result.database !== true || result.workerBuild !== "account-sync-auth-db-global-notes-v1") {
+              if (result.ok !== true || result.database !== true || result.apiRateLimitConfigured !== true || result.workerBuild !== "manual-sync-rate-limit-primary-photo-v1") {
                 console.error("Production Worker deployment verification failed:", JSON.stringify({
                   ok: result.ok, database: result.database, workerBuild: result.workerBuild
                 }));

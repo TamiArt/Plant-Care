@@ -1,6 +1,7 @@
 import {
   requirePhotoUser,
 } from "./photoAuth";
+import { enforceUserRateLimit } from "../auth";
 
 import {
   deletePhoto,
@@ -115,6 +116,9 @@ export async function handlePutPhoto(
       },
     );
   }
+
+  const rateLimitResponse = await enforceUserRateLimit(env, user.id);
+  if (rateLimitResponse) return rateLimitResponse;
 
   const plantId =
     request.headers.get(
@@ -402,6 +406,9 @@ export async function handleGetPhoto(
     );
   }
 
+  const rateLimitResponse = await enforceUserRateLimit(env, user.id);
+  if (rateLimitResponse) return rateLimitResponse;
+
   const photo =
     await getPhoto(
       env,
@@ -496,6 +503,9 @@ export async function handleDeletePhoto(
       },
     );
   }
+
+  const rateLimitResponse = await enforceUserRateLimit(env, user.id);
+  if (rateLimitResponse) return rateLimitResponse;
 
   await deletePhoto(
     env,

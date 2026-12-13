@@ -20,9 +20,9 @@ test("sync orchestration logs account gates, refresh triggers and applied state"
   const source = readFileSync("src/features/garden/hooks/useGardenAutoSync.ts", "utf8");
   assert.match(source, /orchestrator\.initial-sync-scheduled/);
   assert.match(source, /orchestrator\.push\.started/);
-  assert.match(source, /orchestrator\.pull\.started/);
+  assert.match(source, /orchestrator\.push-follow-up-deferred/);
   assert.match(source, /account\.ownership-mismatch/);
-  assert.match(source, /pending-local-push/);
+  assert.match(source, /orchestrator\.push-queued/);
 });
 
 test("photo reconciliation logs confirmed and unconfirmed membership without exposing identifiers", () => {

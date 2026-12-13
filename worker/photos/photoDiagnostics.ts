@@ -1,5 +1,6 @@
 import type { PhotoEnv } from "./photoTypes";
 import { requirePhotoUser } from "./photoAuth";
+import { enforceUserRateLimit } from "../auth";
 import { inspectD1Schema } from "../schemaHealth";
 
 interface PlantPhotoReferences {
@@ -176,6 +177,8 @@ export async function handleGetPhotoSyncDiagnostics(
   if (!user) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const rateLimitResponse = await enforceUserRateLimit(env, user.id);
+  if (rateLimitResponse) return rateLimitResponse;
 
   // Diagnostics must remain useful while the schema guard blocks writes.
   // Inspect schema metadata, then select only columns that actually exist.

@@ -111,7 +111,7 @@ test("flags duplicate active references across plants", () => {
 test("production health endpoint exposes a build marker for deployment verification", () => {
   const source = readFileSync("worker/index.ts", "utf8");
 
-  assert.match(source, /const WORKER_BUILD = "account-sync-auth-db-global-notes-v1"/);
+  assert.match(source, /const WORKER_BUILD = "manual-sync-rate-limit-primary-photo-v1"/);
   assert.match(source, /workerBuild: WORKER_BUILD/);
 });
 

@@ -10,8 +10,9 @@ function workerHealthResponse(): Response {
     ok: true,
     database: true,
     schemaReady: true,
+    apiRateLimitConfigured: true,
     missingColumns: [],
-    workerBuild: "account-sync-auth-db-global-notes-v1",
+    workerBuild: "manual-sync-rate-limit-primary-photo-v1",
   });
 }
 
@@ -116,6 +117,30 @@ test("retries a network interruption during plant sync", async () => {
     const result = await syncPlantsWithCloud([]);
     assert.equal(calls, 2);
     assert.deepEqual(result.plants, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("does not automatically retry a rate-limit response", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+
+  globalThis.fetch = (async input => {
+    if (input === "/api/health") return workerHealthResponse();
+    calls += 1;
+    return Response.json(
+      { error: "Слишком много запросов. Подождите минуту и повторите попытку." },
+      { status: 429, headers: { "Retry-After": "60" } },
+    );
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      syncPlantsWithCloud([]),
+      /Слишком много запросов/,
+    );
+    assert.equal(calls, 1, "429 must stop this sync attempt without an automatic retry");
   } finally {
     globalThis.fetch = originalFetch;
   }

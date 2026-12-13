@@ -19,6 +19,7 @@ import {
 
 import {
   downloadPhotoFromCloud,
+  PhotoRateLimitError,
   uploadPhotoToCloud,
 } from "./photoSyncApi";
 
@@ -51,6 +52,7 @@ export async function uploadLocalPhotos(
   }
 
   const errors: Error[] = [];
+  let attemptedPhotoCount = 0;
 
   for (const photo of photos) {
     const plant =
@@ -76,6 +78,7 @@ export async function uploadLocalPhotos(
       continue;
     }
 
+    attemptedPhotoCount += 1;
     logGardenSync("photo.upload-item.started", {
       photoId: photo.id,
       plantId: plant.id,
@@ -111,16 +114,18 @@ export async function uploadLocalPhotos(
         error: error instanceof Error ? error.message : "unknown",
       }, "error");
       errors.push(error instanceof Error ? error : new Error("Не удалось синхронизировать фотографию."));
+      if (error instanceof PhotoRateLimitError) break;
     }
   }
 
   /*
-   * One failed upload must not prevent the remaining photos from being
-   * attempted. We still fail the sync afterwards so the local metadata is
-   * not replaced by a cloud snapshot until every photo has been uploaded.
+   * Ordinary photo failures do not prevent the remaining photos from being
+   * attempted. A 429 is different: stop the batch immediately so the client
+   * does not keep hammering an API that has explicitly rate-limited it.
+   * The sync still fails, so local metadata is never replaced prematurely.
    */
   logGardenSync(errors.length ? "photo.upload-batch.failed" : "photo.upload-batch.completed", {
-    attemptedPhotoCount: photos.filter(photo => plants.some(plant => plant.deletedAt === null && getPlantPhotoIds(plant).includes(photo.id) && photo.plantId === plant.id && photo.blob instanceof Blob && photo.blob.size > 0)).length,
+    attemptedPhotoCount,
     localPhotoCount: photos.length,
     failedPhotoCount: errors.length,
   }, errors.length ? "error" : "info");
@@ -143,16 +148,19 @@ export async function downloadMissingPhotos(
   const errors: Error[] = [];
   let missingRemotePhotoCount = 0;
   let downloadedPhotoCount = 0;
+  let rateLimitReached = false;
   logGardenSync("photo.download-batch.started", {
     activePlantCount: plants.filter(plant => plant.deletedAt === null).length,
   });
 
   for (const plant of plants) {
+    if (rateLimitReached) break;
     if (plant.deletedAt !== null) {
       continue;
     }
 
     for (const photoId of getPlantPhotoIds(plant)) {
+      if (rateLimitReached) break;
       const existing =
         await getPlantPhoto(photoId);
 
@@ -202,6 +210,7 @@ export async function downloadMissingPhotos(
         if (error instanceof Error && error.message.includes("отсутствует в облаке")) {
           missingRemotePhotoCount += 1;
         }
+        if (error instanceof PhotoRateLimitError) rateLimitReached = true;
         errors.push(
           error instanceof Error
             ? error

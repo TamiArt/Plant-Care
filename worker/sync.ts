@@ -1,5 +1,6 @@
 import {
   createAuth,
+  enforceUserRateLimit,
   type AuthEnv,
 } from "./auth";
 import {
@@ -111,6 +112,9 @@ export async function handleGetPlants(
     );
   }
 
+  const rateLimitResponse = await enforceUserRateLimit(env, user.id);
+  if (rateLimitResponse) return rateLimitResponse;
+
   await ensureAppUser(
     env,
     user,
@@ -149,6 +153,9 @@ export async function handleSyncPlants(
       { status: 401 },
     );
   }
+
+  const rateLimitResponse = await enforceUserRateLimit(env, user.id);
+  if (rateLimitResponse) return rateLimitResponse;
 
   let body: SyncRequestBody;
 

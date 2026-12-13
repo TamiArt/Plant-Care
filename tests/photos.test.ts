@@ -4,6 +4,7 @@ import {
   getLatestPlantPhotoId,
   getPlantPhotoIds,
   getPrimaryPlantPhotoId,
+  getSharedGalleryPhotoIds,
 } from "../src/features/garden/model/photos.ts";
 import {
   buildPhotoGallery,
@@ -60,6 +61,16 @@ test("uses the selected photo as the primary photo", () => {
   assert.equal(
     getLatestPlantPhotoId(plant),
     "two",
+  );
+});
+
+test("shared plant list shows only the primary photo even when the plant has a three-photo gallery", () => {
+  assert.deepEqual(
+    getSharedGalleryPhotoIds({
+      photoId: "photo-latest",
+      photoIds: ["photo-first", "photo-second", "photo-latest"],
+    }),
+    ["photo-latest"],
   );
 });
 
